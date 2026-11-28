@@ -8,6 +8,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <title>@yield('title', 'ForestGuard')</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @stack('head')
 </head>
 <body class="bg-slate-50 text-slate-800 antialiased">
     @php
@@ -20,6 +21,7 @@
         if ($user?->isRanger()) {
             $navItems[] = ['label' => 'Beranda Ranger', 'href' => route('ranger.home'), 'active' => 'ranger.home'];
             $navItems[] = ['label' => 'Patroli', 'href' => route('ranger.patrols.index'), 'active' => 'ranger.patrols.*'];
+            $navItems[] = ['label' => 'Tugas Kasus', 'href' => route('ranger.cases.index'), 'active' => 'ranger.cases.*'];
             $navItems[] = ['label' => 'Lapor Insiden', 'href' => route('ranger.incidents.create'), 'active' => 'ranger.incidents.*'];
         }
         if ($user?->isAdmin()) {
@@ -197,5 +199,6 @@
             @endforeach
         </div>
     </nav>
+@stack('scripts')
 </body>
 </html>
