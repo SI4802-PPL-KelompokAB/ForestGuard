@@ -18,6 +18,18 @@ use Illuminate\View\View;
 
 class IncidentController extends Controller
 {
+    public function index(Request $request): View
+    {
+        $incidents = Incident::query()
+            ->with(['incidentType', 'forestArea', 'caseStatus', 'riskLevel'])
+            ->whereHas('assignments', fn ($query) => $query->where('ranger_id', $request->user()->id))
+            ->whereHas('caseStatus', fn ($query) => $query->where('name', '!=', 'Rejected'))
+            ->latest('occurred_at')
+            ->paginate(15);
+
+        return view('ranger.incidents.index', compact('incidents'));
+    }
+
     public function create(Request $request): View
     {
         $incidentTypes = IncidentType::orderBy('name')->get();

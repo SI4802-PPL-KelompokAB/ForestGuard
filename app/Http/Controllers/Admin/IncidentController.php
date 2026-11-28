@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\Incidents\AssignIncidentRangers;
 use App\Actions\Incidents\TransitionIncidentStatus;
 use App\Exceptions\InvalidStatusTransitionException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\AssignIncidentRangersRequest;
 use App\Models\CaseStatus;
 use App\Models\Incident;
 use App\Models\RiskLevel;
+use App\Models\Role;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -43,6 +47,8 @@ class IncidentController extends Controller
             'riskLevel',
             'reporter',
             'evidences',
+            'assignments.ranger',
+            'assignments.assignedBy',
             'statusHistories.fromStatus',
             'statusHistories.toStatus',
             'statusHistories.changedBy',
@@ -55,7 +61,16 @@ class IncidentController extends Controller
             ? Crypt::encryptString($riskLevels->keyBy('id')->toJson())
             : null;
 
-        return view('admin.incidents.show', compact('incident', 'riskLevels', 'riskSnapshot'));
+        $activeRangers = $incident->caseStatus?->name === 'Verified'
+            ? User::query()
+                ->where('is_active', true)
+                ->whereHas('role', fn ($q) => $q->where('name', Role::RANGER))
+                ->orderBy('name')
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        return view('admin.incidents.show', compact('incident', 'riskLevels', 'riskSnapshot', 'activeRangers'));
     }
 
     public function updateStatus(Request $request, Incident $incident, TransitionIncidentStatus $action): RedirectResponse
@@ -82,5 +97,25 @@ class IncidentController extends Controller
         }
 
         return to_route('admin.incidents.show', $incident)->with('status', 'Status kasus berhasil diperbarui.');
+    }
+
+    public function assign(AssignIncidentRangersRequest $request, Incident $incident, AssignIncidentRangers $action): RedirectResponse
+    {
+        try {
+            $action->handle(
+                $request->user(),
+                $incident,
+                $request->validated('ranger_ids'),
+                $request->validated('note')
+            );
+        } catch (InvalidStatusTransitionException) {
+            $message = 'Status kasus sudah berubah atau penugasan hanya tersedia pada kasus berstatus Verified.';
+
+            abort_if($request->expectsJson(), 409, $message);
+
+            return to_route('admin.incidents.show', $incident)->withErrors(['to_status' => $message]);
+        }
+
+        return to_route('admin.incidents.show', $incident)->with('status', 'Ranger berhasil ditugaskan dan status kasus diperbarui menjadi Assigned.');
     }
 }

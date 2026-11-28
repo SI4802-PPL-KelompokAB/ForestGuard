@@ -1,8 +1,8 @@
 <?php
 
 use App\Http\Controllers\Admin\DashboardController;
-use App\Http\Controllers\Admin\IncidentController as AdminIncidentController;
 use App\Http\Controllers\Admin\IncidentClusterController;
+use App\Http\Controllers\Admin\IncidentController as AdminIncidentController;
 use App\Http\Controllers\Admin\Master\CaseStatusController;
 use App\Http\Controllers\Admin\Master\CheckpointController;
 use App\Http\Controllers\Admin\Master\ForestAreaController;
@@ -73,6 +73,7 @@ Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ra
     Route::get('/laporan/buat', [RangerIncidentController::class, 'create'])->name('incidents.create');
     Route::post('/laporan', [RangerIncidentController::class, 'store'])->name('incidents.store');
     Route::get('/laporan/{incident}', [RangerIncidentController::class, 'show'])->name('incidents.show');
+    Route::get('/kasus', [RangerIncidentController::class, 'index'])->name('cases.index');
     Route::post('/kasus/{incident}/status', [RangerIncidentController::class, 'updateStatus'])->name('cases.update-status');
 });
 
@@ -82,6 +83,7 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
     Route::get('/kasus', [AdminIncidentController::class, 'index'])->name('incidents.index');
     Route::get('/kasus/{incident}', [AdminIncidentController::class, 'show'])->name('incidents.show');
     Route::post('/kasus/{incident}/status', [AdminIncidentController::class, 'updateStatus'])->name('incidents.update-status');
+    Route::post('/kasus/{incident}/tugaskan', [AdminIncidentController::class, 'assign'])->name('incidents.assign');
     Route::get('/laporan', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/laporan/pdf', [ReportController::class, 'export'])->name('reports.pdf');
     Route::get('/pengelompokan-insiden', [IncidentClusterController::class, 'index'])->name('incident-clusters.index');

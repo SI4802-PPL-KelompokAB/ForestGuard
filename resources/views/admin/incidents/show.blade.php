@@ -132,6 +132,60 @@
                 </form>
             </x-card>
         </div>
+    @elseif ($currentStatusName === 'Verified')
+        <x-card class="border-blue-200 bg-blue-50/50">
+            <h3 class="text-sm font-bold text-blue-950 mb-1">Penugasan Ranger</h3>
+            <p class="text-xs text-slate-600 mb-3">Pilih satu atau lebih Ranger aktif untuk menangani kasus yang telah terverifikasi ini.</p>
+
+            @if ($activeRangers->isEmpty())
+                <p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3">
+                    Belum ada Ranger aktif yang tersedia untuk ditugaskan.
+                </p>
+                <button type="button" disabled class="px-5 py-2 bg-blue-600 text-white font-semibold text-xs rounded-lg opacity-50 cursor-not-allowed">
+                    Tugaskan Ranger
+                </button>
+            @else
+                <form method="POST" action="{{ route('admin.incidents.assign', $incident) }}" class="space-y-4">
+                    @csrf
+                    <div>
+                        <p class="block text-xs font-semibold text-slate-700 mb-2">Pilih Ranger Aktif <span class="text-red-500">*</span></p>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto p-1">
+                            @foreach ($activeRangers as $ranger)
+                                <label class="flex items-start gap-2.5 p-2.5 rounded-lg border border-slate-200 bg-white hover:border-blue-300 cursor-pointer">
+                                    <input type="checkbox"
+                                           name="ranger_ids[]"
+                                           value="{{ $ranger->id }}"
+                                           @checked(in_array($ranger->id, old('ranger_ids', [])))
+                                           class="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                                    <span class="text-xs">
+                                        <span class="block font-semibold text-slate-800">{{ $ranger->name }}</span>
+                                        <span class="block text-slate-500">{{ $ranger->email }}</span>
+                                    </span>
+                                </label>
+                            @endforeach
+                        </div>
+                        @error('ranger_ids')
+                            <p class="mt-1 text-xs text-red-700">{{ $message }}</p>
+                        @enderror
+                        @error('ranger_ids.*')
+                            <p class="mt-1 text-xs text-red-700">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div>
+                        <label for="assign_note" class="block text-xs font-semibold text-slate-700 mb-1">Catatan Penugasan (Opsional)</label>
+                        <input type="text" name="note" id="assign_note" value="{{ old('note') }}" maxlength="1000" placeholder="Instruksi singkat untuk tim Ranger..." class="w-full text-xs rounded-lg border-slate-300">
+                        @error('note')
+                            <p class="mt-1 text-xs text-red-700">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <button type="submit" class="px-5 py-2 bg-blue-600 text-white font-semibold text-xs rounded-lg hover:bg-blue-700 shadow-sm transition">
+                        Tugaskan Ranger
+                    </button>
+                </form>
+            @endif
+        </x-card>
     @elseif ($currentStatusName === 'Investigation/Response')
         <x-card class="bg-purple-50 border-purple-200">
             <div class="flex items-center justify-between">
@@ -237,7 +291,26 @@
             </x-card>
         </div>
 
-        <div>
+        <div class="space-y-6">
+            @if ($incident->assignments->isNotEmpty())
+                <x-card>
+                    <h2 class="text-base font-bold text-slate-900 mb-3">Ranger Ditugaskan</h2>
+                    <ul class="divide-y divide-slate-100 text-sm">
+                        @foreach ($incident->assignments as $assignment)
+                            <li class="py-2.5 first:pt-0 last:pb-0">
+                                <p class="font-semibold text-slate-800">{{ $assignment->ranger?->name ?? 'Ranger' }}</p>
+                                <p class="text-xs text-slate-500">
+                                    Ditugaskan {{ $assignment->assigned_at?->timezone('Asia/Jakarta')->format('d M Y, H:i') }} WIB
+                                    @if ($assignment->assignedBy)
+                                        oleh {{ $assignment->assignedBy->name }}
+                                    @endif
+                                </p>
+                            </li>
+                        @endforeach
+                    </ul>
+                </x-card>
+            @endif
+
             <x-card>
                 <h2 class="text-base font-bold text-slate-900 mb-4">Lini Masa Riwayat Kasus</h2>
                 <x-incident-timeline :histories="$incident->statusHistories->sortByDesc('changed_at')" />
