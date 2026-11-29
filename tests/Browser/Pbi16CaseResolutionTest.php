@@ -21,6 +21,12 @@ class Pbi16CaseResolutionTest extends DuskTestCase
     /** @var array<int, int> */
     private array $createdIncidentIds = [];
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->ensureSeededDatabase();
+    }
+
     protected function tearDown(): void
     {
         if ($this->createdIncidentIds !== []) {
