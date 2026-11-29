@@ -73,6 +73,12 @@ class TransitionIncidentStatus
             }
             $this->validateRequirements($targetStatusName, $data);
 
+            if ($targetStatusName === 'Assigned' && ! $lockedIncident->assignments()->exists()) {
+                throw ValidationException::withMessages([
+                    'ranger_ids' => ['Minimal satu Ranger harus ditugaskan sebelum status menjadi Assigned.'],
+                ]);
+            }
+
             // Apply updates to incident
             $lockedIncident->case_status_id = $targetStatus->id;
 

@@ -2,6 +2,13 @@
 
 namespace Tests;
 
+use App\Models\CaseStatus;
+use App\Models\User;
+use Database\Seeders\CaseStatusSeeder;
+use Database\Seeders\ForestAreaSeeder;
+use Database\Seeders\IncidentTypeSeeder;
+use Database\Seeders\RiskLevelSeeder;
+use Database\Seeders\RoleSeeder;
 use Database\Seeders\UserSeeder;
 use Facebook\WebDriver\Chrome\ChromeOptions;
 use Facebook\WebDriver\Remote\DesiredCapabilities;
@@ -12,6 +19,7 @@ use Facebook\WebDriver\Remote\WebDriverResponse;
 use Facebook\WebDriver\WebDriverCommandExecutor;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Dusk\Browser;
 use Laravel\Dusk\TestCase as BaseTestCase;
 use PHPUnit\Framework\Attributes\BeforeClass;
@@ -129,6 +137,31 @@ abstract class DuskTestCase extends BaseTestCase
     public function runDatabaseMigrations()
     {
         $this->artisan('migrate');
+    }
+
+    /**
+     * Ensure tables and baseline seed data exist without dropping or resetting existing data.
+     * Safe for persistent databases (Supabase) and recovers CI state if prior tests rolled back.
+     */
+    protected function ensureSeededDatabase(): void
+    {
+        if (! Schema::hasTable('users')) {
+            $this->artisan('migrate', ['--force' => true]);
+        }
+
+        $hasBaselineUsers = User::where('email', 'admin@forestguard.test')->exists();
+        $hasStatuses = CaseStatus::where('name', 'Verified')->exists();
+
+        if (! $hasBaselineUsers || ! $hasStatuses) {
+            $this->seed([
+                RoleSeeder::class,
+                CaseStatusSeeder::class,
+                IncidentTypeSeeder::class,
+                RiskLevelSeeder::class,
+                ForestAreaSeeder::class,
+                UserSeeder::class,
+            ]);
+        }
     }
 
     /**

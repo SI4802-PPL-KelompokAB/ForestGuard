@@ -53,6 +53,21 @@
                 </button>
             </form>
         </div>
+    @elseif ($incident->caseStatus?->name === 'Investigation/Response')
+        {{-- Aksi Ranger: selesai investigasi → pindah ke Monitoring --}}
+        <div class="p-4 bg-purple-50 border border-purple-200 rounded-xl flex items-center justify-between">
+            <div>
+                <p class="text-sm font-bold text-purple-900">Investigasi Lapangan Selesai?</p>
+                <p class="text-xs text-purple-700">Pindahkan ke tahap Monitoring setelah penanganan lapangan selesai.</p>
+            </div>
+            <form method="POST" action="{{ route('ranger.cases.update-status', $incident) }}">
+                @csrf
+                <input type="hidden" name="to_status" value="Monitoring">
+                <button type="submit" class="px-4 py-2 bg-purple-600 text-white font-semibold text-xs rounded-lg hover:bg-purple-700 shadow-sm transition">
+                    Pindahkan ke Monitoring
+                </button>
+            </form>
+        </div>
     @endif
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
