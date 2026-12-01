@@ -26,6 +26,12 @@ use PHPUnit\Framework\Attributes\BeforeClass;
 
 abstract class DuskTestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->ensureSeededDatabase();
+    }
+
     /**
      * Leave script-driven pages before database migration callbacks run.
      * The health request drains earlier requests on the single-worker test server.

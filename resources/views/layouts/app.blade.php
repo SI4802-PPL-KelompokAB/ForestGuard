@@ -78,10 +78,10 @@
 
     @if (session('status') || session('warning') || session('error') || $errors->any())
         <div id="app-toast"
-             class="fixed inset-0 z-[9999] flex items-center justify-center px-4"
+             class="pointer-events-none fixed inset-x-4 top-4 z-[9999] flex justify-center sm:justify-end"
              role="status"
              aria-live="polite">
-            <div class="w-full max-w-md rounded-xl border bg-white p-5 text-center shadow-2xl
+            <div class="pointer-events-none w-full max-w-md rounded-xl border bg-white p-5 text-center shadow-2xl
                         {{ session('warning') || session('error') || $errors->any() ? 'border-amber-200' : 'border-emerald-200' }}">
                 <p class="text-base font-semibold text-slate-900">
                     {{ session('warning') || session('error') || $errors->any() ? 'Perhatian' : 'Berhasil' }}
@@ -91,7 +91,7 @@
                 </p>
                 <button type="button"
                         data-toast-close
-                        class="mt-4 rounded-lg bg-forest-700 px-4 py-2 text-sm font-semibold text-white hover:bg-forest-800">
+                        class="pointer-events-auto mt-4 rounded-lg bg-forest-700 px-4 py-2 text-sm font-semibold text-white hover:bg-forest-800">
                     Tutup
                 </button>
             </div>
