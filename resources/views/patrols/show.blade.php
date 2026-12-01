@@ -6,6 +6,10 @@
     @php
         $isInProgress = $patrol->status === \App\Enums\PatrolStatus::InProgress;
         $isCompleted  = $patrol->status === \App\Enums\PatrolStatus::Completed;
+        $tracksCount = $patrol->tracks_count ?? $patrol->tracks()->count();
+        $visitedCount = $patrol->patrolCheckpoints->whereNotNull('visited_at')->count();
+        $totalCheckpoints = $patrol->patrolCheckpoints->count();
+        $duration = $patrol->durationSeconds();
         $checkpointsData = $patrol->patrolCheckpoints->map(fn ($pc) => [
             'sequence' => $pc->sequence,
             'name' => $pc->checkpoint->name,
@@ -62,8 +66,37 @@
                     <x-alert type="warning" class="mt-4">{{ $conflictMessage }}</x-alert>
                 @endisset
 
+                {{-- 4-Panel KPI Summary --}}
+                <div data-patrol-kpi class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                        <span class="block text-xs font-medium text-slate-400">Durasi</span>
+                        @if ($patrol->started_at)
+                            <span class="mt-1 block text-base font-bold text-slate-800"
+                                  data-patrol-duration
+                                  data-seconds="{{ $duration }}"
+                                  data-running="{{ $isInProgress ? 'true' : 'false' }}">{{ $patrol->formattedDuration() }}</span>
+                        @else
+                            <span class="mt-1 block text-base font-bold text-slate-800">—</span>
+                        @endif
+                    </div>
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                        <span class="block text-xs font-medium text-slate-400">Jarak</span>
+                        <span class="mt-1 block text-base font-bold text-slate-800" data-patrol-distance>
+                            {{ $patrol->total_distance_km === null ? ($isCompleted ? '0,0 km' : '—') : $patrol->formattedDistanceKm() }}
+                        </span>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                        <span class="block text-xs font-medium text-slate-400">Titik GPS</span>
+                        <span class="mt-1 block text-base font-bold text-slate-800" data-patrol-tracks-count>{{ $tracksCount }}</span>
+                    </div>
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                        <span class="block text-xs font-medium text-slate-400">Checkpoint</span>
+                        <span class="mt-1 block text-base font-bold text-slate-800" data-patrol-checkpoint-kpi>{{ $visitedCount }}/{{ $totalCheckpoints }}</span>
+                    </div>
+                </div>
+
                 {{-- Info grid --}}
-                <div class="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3">
+                <div class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
                     {{-- Ranger --}}
                     <div class="flex flex-col gap-1 rounded-xl bg-slate-50 px-4 py-3">
                         <span class="flex items-center gap-1.5 text-xs font-medium text-slate-400">
@@ -88,14 +121,6 @@
                         </span>
                         <span class="text-sm font-semibold text-slate-700">{{ $patrol->scheduled_at->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</span>
                     </div>
-                    {{-- Jarak --}}
-                    <div class="flex flex-col gap-1 rounded-xl bg-slate-50 px-4 py-3">
-                        <span class="flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
-                            Jarak
-                        </span>
-                        <span class="text-sm font-semibold text-slate-700" data-patrol-distance>{{ $patrol->total_distance_km === null ? '—' : $patrol->total_distance_km.' km' }}</span>
-                    </div>
                     {{-- Mulai --}}
                     <div class="flex flex-col gap-1 rounded-xl bg-slate-50 px-4 py-3">
                         <span class="flex items-center gap-1.5 text-xs font-medium text-slate-400">
@@ -112,20 +137,6 @@
                         </span>
                         <span class="text-sm font-semibold text-slate-700">{{ $patrol->ended_at?->timezone(config('app.timezone'))->format('d M Y, H:i:s') ?? '—' }}</span>
                     </div>
-                    {{-- Durasi --}}
-                    @if ($patrol->started_at)
-                        @php($duration = $patrol->durationSeconds())
-                        <div class="flex flex-col gap-1 rounded-xl bg-slate-50 px-4 py-3">
-                            <span class="flex items-center gap-1.5 text-xs font-medium text-slate-400">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                                Durasi
-                            </span>
-                            <span class="text-sm font-semibold text-slate-700"
-                                  data-patrol-duration
-                                  data-seconds="{{ $duration }}"
-                                  data-running="{{ $patrol->status === \App\Enums\PatrolStatus::InProgress ? 'true' : 'false' }}">{{ sprintf('%02d:%02d:%02d', intdiv($duration, 3600), intdiv($duration % 3600, 60), $duration % 60) }}</span>
-                        </div>
-                    @endif
                 </div>
 
                 {{-- GPS indicator (only when in-progress as ranger) --}}
@@ -159,10 +170,13 @@
             <div id="patrol-map"
                  class="w-full bg-slate-100 relative z-0"
                  style="height: 450px; min-height: 450px; width: 100%; display: block;"
+                 data-patrol-status="{{ $patrol->status->value }}"
                  data-patrol-tracks-url="{{ route(auth()->user()->isAdmin() ? 'admin.patrols.tracks.index' : 'ranger.patrols.tracks.index', $patrol) }}"
                  data-record-track-url="{{ auth()->user()->isRanger() ? route('ranger.patrols.tracks.store', $patrol) : '' }}"
                  data-checkpoints="{{ json_encode($checkpointsData) }}"
                  data-forest-area-name="{{ $patrol->forestArea?->name }}"
+                 data-forest-center-lat="{{ $patrol->forestArea?->center_lat }}"
+                 data-forest-center-lng="{{ $patrol->forestArea?->center_lng }}"
                  data-forest-boundary="{{ json_encode($patrol->forestArea?->boundary) }}">
             </div>
         </div>
@@ -227,7 +241,9 @@
                                 <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-red-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                             </div>
                             <h2 id="finish-title" class="text-lg font-bold text-slate-900">Akhiri patroli ini?</h2>
-                            @php($unvisitedCount = $patrol->patrolCheckpoints->whereNull('visited_at')->count())
+                            @php
+                                $unvisitedCount = $patrol->patrolCheckpoints->whereNull('visited_at')->count();
+                            @endphp
                             <p class="my-2 text-sm text-slate-500">
                                 Masih ada <strong data-unvisited-count class="text-slate-700">{{ $unvisitedCount }} checkpoint</strong> belum dikunjungi. Patroli tetap dapat diakhiri.
                             </p>

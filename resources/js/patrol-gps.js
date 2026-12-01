@@ -21,9 +21,16 @@ if (mapContainer) {
 
 async function initPatrolTrackingAndMap() {
     const isRanger = Boolean(patrolExecution);
-    const isRunning = patrolExecution?.dataset.status === 'Berlangsung';
+    const patrolStatus = mapContainer.dataset.patrolStatus || patrolExecution?.dataset.status || '';
+    const isRunning = patrolStatus === 'Berlangsung';
+    const isCompleted = patrolStatus === 'Selesai';
     const tracksUrl = mapContainer.dataset.patrolTracksUrl;
     const recordTrackUrl = mapContainer.dataset.recordTrackUrl;
+    const forestCenterLat = Number(mapContainer.dataset.forestCenterLat);
+    const forestCenterLng = Number(mapContainer.dataset.forestCenterLng);
+    const initialCenter = !isNaN(forestCenterLat) && !isNaN(forestCenterLng) && forestCenterLat !== 0 && forestCenterLng !== 0
+        ? [forestCenterLat, forestCenterLng]
+        : [-6.917464, 107.619123];
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
         || document.querySelector('input[name="_token"]')?.value;
 
@@ -41,8 +48,8 @@ async function initPatrolTrackingAndMap() {
     mapContainer.style.width = '100%';
     mapContainer.style.display = 'block';
 
-    // Default center (Bandung / Indonesia region if empty)
-    const map = L.map(mapContainer).setView([-6.917464, 107.619123], 14);
+    // Default center (forest area center or Bandung region fallback)
+    const map = L.map(mapContainer).setView(initialCenter, 14);
 
     setTimeout(() => {
         map.invalidateSize();
@@ -178,9 +185,18 @@ async function initPatrolTrackingAndMap() {
                         fillOpacity: 1,
                     }).addTo(map).bindPopup('Titik Awal');
 
-                    // Marker on latest point
+                    // Marker on latest / end point
                     const latest = latLngs[latLngs.length - 1];
-                    currentMarker = L.marker(latest, { icon: liveIcon }).addTo(map).bindPopup('Posisi Terkini Ranger');
+                    if (isRunning) {
+                        currentMarker = L.marker(latest, { icon: liveIcon }).addTo(map).bindPopup('Posisi Terkini Ranger');
+                    } else if (latLngs.length > 1 || isCompleted) {
+                        currentMarker = L.circleMarker(latest, {
+                            radius: 7,
+                            color: '#1e293b',
+                            fillColor: isCompleted ? '#0f172a' : '#475569',
+                            fillOpacity: 1,
+                        }).addTo(map).bindPopup(isCompleted ? 'Titik Akhir Patroli' : 'Titik Terakhir');
+                    }
                 }
             }
         } catch (e) {

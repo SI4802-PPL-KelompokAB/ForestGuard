@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Actions\Admin\AssignPatrol;
+use App\Enums\PatrolStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StorePatrolRequest;
 use App\Models\Checkpoint;
@@ -20,8 +21,40 @@ class PatrolController extends Controller
 {
     public function index(Request $request): View
     {
+        $statusFilter = $this->resolveStatusFilter($request->string('status')->trim()->toString());
+        $forestAreaFilter = $request->integer('forest_area_id');
+        $search = $request->string('q')->trim()->toString();
+
+        $patrolsQuery = Patrol::with(['ranger', 'forestArea'])
+            ->withCount(['patrolCheckpoints', 'observations']);
+
+        if ($statusFilter !== null) {
+            $patrolsQuery->where('status', $statusFilter->value);
+        }
+
+        if ($forestAreaFilter > 0) {
+            $patrolsQuery->where('forest_area_id', $forestAreaFilter);
+        }
+
+        if ($search !== '') {
+            $patrolsQuery->where(function ($query) use ($search): void {
+                $query->where('code', 'like', '%'.$search.'%')
+                    ->orWhereHas('ranger', fn ($rangerQuery) => $rangerQuery->where('name', 'like', '%'.$search.'%'))
+                    ->orWhereHas('forestArea', fn ($areaQuery) => $areaQuery->where('name', 'like', '%'.$search.'%'));
+            });
+        }
+
+        if ($statusFilter === PatrolStatus::Completed) {
+            $patrolsQuery->orderByDesc('ended_at')->orderByDesc('id');
+        } else {
+            $patrolsQuery->orderByDesc('id');
+        }
+
         return view('admin.patrols.index', [
-            'patrols' => Patrol::with(['ranger', 'forestArea'])->orderByDesc('id')->paginate(15),
+            'patrols' => $patrolsQuery->paginate(15)->withQueryString(),
+            'statusFilter' => $statusFilter?->value,
+            'forestAreaFilter' => $forestAreaFilter > 0 ? $forestAreaFilter : null,
+            'search' => $search,
             'rangers' => User::where('is_active', true)->whereHas('role', fn ($query) => $query->where('name', Role::RANGER))->orderBy('name')->orderBy('id')->get(),
             'areas' => ForestArea::orderBy('name')->orderBy('id')->get(),
             'checkpoints' => Checkpoint::where('forest_area_id', $request->old('forest_area_id'))->whereHas('forestArea')->orderBy('code')->orderBy('id')->get(),
@@ -55,7 +88,11 @@ class PatrolController extends Controller
 
     public function show(Patrol $patrol): View
     {
-        return view('patrols.show', ['patrol' => $patrol->load(['forestArea', 'ranger', 'creator', 'patrolCheckpoints.checkpoint', 'observations.evidences'])]);
+        return view('patrols.show', [
+            'patrol' => $patrol
+                ->load(['forestArea', 'ranger', 'creator', 'patrolCheckpoints.checkpoint', 'observations.evidences'])
+                ->loadCount('tracks'),
+        ]);
     }
 
     public function tracks(Patrol $patrol): JsonResponse
@@ -65,5 +102,19 @@ class PatrolController extends Controller
             'total_distance_km' => $patrol->total_distance_km,
             'tracks' => $patrol->tracks()->orderBy('recorded_at')->orderBy('id')->get(),
         ])->header('Cache-Control', 'no-store');
+    }
+
+    private function resolveStatusFilter(string $status): ?PatrolStatus
+    {
+        if ($status === '') {
+            return null;
+        }
+
+        return match (strtolower($status)) {
+            'completed', 'selesai' => PatrolStatus::Completed,
+            'in_progress', 'berlangsung' => PatrolStatus::InProgress,
+            'assigned', 'ditugaskan' => PatrolStatus::Assigned,
+            default => PatrolStatus::tryFrom($status),
+        };
     }
 }
