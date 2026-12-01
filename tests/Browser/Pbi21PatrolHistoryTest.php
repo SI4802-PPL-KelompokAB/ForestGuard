@@ -127,7 +127,7 @@ class Pbi21PatrolHistoryTest extends DuskTestCase
             'observed_at' => $startedAt->addMinutes(30),
         ]);
 
-        Storage::disk('private')->put('evidences/observations/dusk-hist.jpg', 'img');
+        Storage::disk('local')->put('evidences/observations/dusk-hist.jpg', 'img');
         $evidence = Evidence::query()->create([
             'client_uuid' => (string) Str::uuid(),
             'observation_id' => $observation->id,
