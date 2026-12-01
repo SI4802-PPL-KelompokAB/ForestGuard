@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\IncidentClusterController;
 use App\Http\Controllers\Admin\IncidentController as AdminIncidentController;
 use App\Http\Controllers\Admin\Master\CaseStatusController;
 use App\Http\Controllers\Admin\Master\CheckpointController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\Admin\Master\ForestAreaController;
 use App\Http\Controllers\Admin\Master\IncidentTypeController;
 use App\Http\Controllers\Admin\Master\RiskLevelController;
 use App\Http\Controllers\Admin\PatrolController as AdminPatrolController;
+use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\LogoutController;
@@ -71,14 +73,21 @@ Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ra
     Route::get('/laporan/buat', [RangerIncidentController::class, 'create'])->name('incidents.create');
     Route::post('/laporan', [RangerIncidentController::class, 'store'])->name('incidents.store');
     Route::get('/laporan/{incident}', [RangerIncidentController::class, 'show'])->name('incidents.show');
+    Route::get('/kasus', [RangerIncidentController::class, 'index'])->name('cases.index');
     Route::post('/kasus/{incident}/status', [RangerIncidentController::class, 'updateStatus'])->name('cases.update-status');
 });
 
 Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
+    // PBI-03: Route manajemen pengguna Admin.
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::get('/kasus', [AdminIncidentController::class, 'index'])->name('incidents.index');
     Route::get('/kasus/{incident}', [AdminIncidentController::class, 'show'])->name('incidents.show');
     Route::post('/kasus/{incident}/status', [AdminIncidentController::class, 'updateStatus'])->name('incidents.update-status');
+    Route::post('/kasus/{incident}/tugaskan', [AdminIncidentController::class, 'assign'])->name('incidents.assign');
+    Route::get('/laporan', [ReportController::class, 'index'])->name('reports.index');
+    Route::get('/laporan/pdf', [ReportController::class, 'export'])->name('reports.pdf');
+    Route::get('/pengelompokan-insiden', [IncidentClusterController::class, 'index'])->name('incident-clusters.index');
+    Route::post('/pengelompokan-insiden/proses', [IncidentClusterController::class, 'process'])->name('incident-clusters.process');
     Route::get('/patroli', [AdminPatrolController::class, 'index'])->name('patrols.index');
     Route::post('/patroli', [AdminPatrolController::class, 'store'])->name('patrols.store');
     Route::get('/patroli/{patrol}', [AdminPatrolController::class, 'show'])->name('patrols.show');
@@ -97,6 +106,7 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
         ->name('users.restore');
 
     Route::prefix('master')->name('master.')->group(function () {
+        // PBI-04: Route CRUD master data dan status kasus read-only.
         Route::get('/', fn () => redirect()->route('admin.master.forest-areas.index'));
 
         // Kawasan Hutan

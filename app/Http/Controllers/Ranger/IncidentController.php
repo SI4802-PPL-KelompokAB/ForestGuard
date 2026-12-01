@@ -18,6 +18,18 @@ use Illuminate\View\View;
 
 class IncidentController extends Controller
 {
+    public function index(Request $request): View
+    {
+        $incidents = Incident::query()
+            ->with(['incidentType', 'forestArea', 'caseStatus', 'riskLevel'])
+            ->whereHas('assignments', fn ($query) => $query->where('ranger_id', $request->user()->id))
+            ->whereHas('caseStatus', fn ($query) => $query->where('name', '!=', 'Rejected'))
+            ->latest('occurred_at')
+            ->paginate(15);
+
+        return view('ranger.incidents.index', compact('incidents'));
+    }
+
     public function create(Request $request): View
     {
         $incidentTypes = IncidentType::orderBy('name')->get();
@@ -68,9 +80,16 @@ class IncidentController extends Controller
             ->with('incident_code', $incident->code);
     }
 
-    public function show(Incident $incident): View
+    public function show(Request $request, Incident $incident): View
     {
-        $incident->load(['incidentType', 'forestArea', 'caseStatus', 'evidences', 'statusHistories.toStatus', 'statusHistories.changedBy']);
+        $incident->load(['caseStatus', 'patrol']);
+        $rangerId = $request->user()->id;
+        $isReporter = $incident->reporter_id === $rangerId;
+        abort_unless($isReporter || ($incident->caseStatus->name !== 'Rejected' && (
+            $incident->patrol?->ranger_id === $rangerId || $incident->assignments()->where('ranger_id', $rangerId)->exists()
+        )), 404);
+
+        $incident->load(['incidentType', 'forestArea', 'evidences', 'statusHistories.fromStatus', 'statusHistories.toStatus', 'statusHistories.changedBy']);
 
         return view('ranger.incidents.show', compact('incident'));
     }
