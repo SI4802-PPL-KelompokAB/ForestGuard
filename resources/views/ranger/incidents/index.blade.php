@@ -15,37 +15,64 @@
         </div>
     </div>
 
-    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+    <div class="space-y-3">
         @forelse ($incidents as $incident)
-            <div class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-forest-300 hover:shadow-md">
-                <div class="space-y-3">
-                    <div class="flex items-start justify-between gap-2">
-                        <p class="font-mono text-xs font-bold text-forest-800">{{ $incident->code }}</p>
-                        <span class="inline-flex items-center rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
-                            {{ $incident->caseStatus?->name }}
-                        </span>
+            @php
+                $statusName = $incident->caseStatus?->name ?? 'Unknown';
+                $badgeClasses = match ($statusName) {
+                    'Rejected' => 'bg-red-100 text-red-800',
+                    'Resolved' => 'bg-emerald-100 text-emerald-800',
+                    default => 'bg-orange-100 text-orange-800',
+                };
+                $dotClasses = match ($statusName) {
+                    'Rejected' => 'bg-red-600',
+                    'Resolved' => 'bg-emerald-600',
+                    default => 'bg-orange-500',
+                };
+            @endphp
+            <a href="{{ route('ranger.cases.show', $incident) }}"
+               class="block rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm transition hover:border-forest-300 hover:shadow-md">
+                <div class="flex items-start gap-4">
+                    @php
+                        $initials = mb_strtoupper(mb_substr($incident->incidentType?->name ?? 'Kasus', 0, 2));
+                    @endphp
+                    <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-orange-600 text-sm font-bold text-white">
+                        {{ $initials }}
                     </div>
 
-                    <div>
-                        <h2 class="text-base font-semibold text-slate-900">{{ $incident->incidentType?->name }}</h2>
-                        <p class="text-sm text-slate-600">{{ $incident->forestArea?->name }}</p>
-                    </div>
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="min-w-0">
+                                <h2 class="text-base font-bold text-slate-900">
+                                    {{ $incident->incidentType?->name }} · {{ $incident->forestArea?->name }}
+                                </h2>
+                                <p class="mt-1 line-clamp-1 text-sm text-slate-600">
+                                    {{ $incident->description }}
+                                </p>
+                            </div>
 
-                    <div class="space-y-1 text-xs text-slate-500">
-                        @if ($incident->riskLevel)
-                            <p>Risiko: <span class="font-semibold text-slate-700">{{ $incident->riskLevel->name }}</span></p>
-                        @endif
-                        <p>Kejadian: {{ $incident->occurred_at?->timezone('Asia/Jakarta')->format('d M Y, H:i') }} WIB</p>
+                            <span class="shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold {{ $badgeClasses }}">
+                                <span class="h-2 w-2 rounded-full {{ $dotClasses }}"></span>
+                                {{ $statusName }}
+                            </span>
+                        </div>
+
+                        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                            <span class="font-mono font-semibold text-forest-800">{{ $incident->code }}</span>
+                            <span>•</span>
+                            <span>{{ $incident->occurred_at?->timezone('Asia/Jakarta')->format('d M Y, H:i') }} WIB</span>
+                            @if ($incident->riskLevel)
+                                <span>•</span>
+                                <span>Risiko: <strong class="text-slate-700">{{ $incident->riskLevel->name }}</strong></span>
+                            @endif
+                        </div>
+
+                        <div class="mt-3">
+                            <x-incident-progress :incident="$incident" />
+                        </div>
                     </div>
                 </div>
-
-                <div class="mt-4 pt-3 border-t border-slate-100">
-                    <a href="{{ route('ranger.incidents.show', $incident) }}"
-                       class="inline-flex w-full items-center justify-center rounded-lg bg-forest-700 px-4 py-2 text-xs font-semibold text-white hover:bg-forest-800 transition">
-                        Lihat Detail Kasus
-                    </a>
-                </div>
-            </div>
+            </a>
         @empty
             <div class="sm:col-span-2 xl:col-span-3 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
                 <p class="text-sm text-slate-500">Belum ada kasus insiden yang ditugaskan kepada Anda.</p>

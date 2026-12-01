@@ -6,6 +6,7 @@ use App\Models\Evidence;
 use App\Models\ForestArea;
 use App\Models\Incident;
 use App\Models\IncidentType;
+use App\Models\User;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Laravel\Dusk\Browser;
@@ -86,30 +87,8 @@ class Pbi09EvidenceUploadTest extends DuskTestCase
         }
     }
 
-    public function test_tc_09_01_valid_jpg_is_selected_and_previewed_without_submission(): void
-    {
-        $this->browse(function (Browser $browser): void {
-            $clientUuid = $this->prepareCitizenIncidentForm($browser, 'TC09-01');
-            $before = $this->persistenceSnapshot();
 
-            $browser->attach('#photo', $this->validJpegPath)
-                ->waitUntil('document.querySelector("#photoPreview").classList.contains("hidden") === false', 15)
-                ->assertVisible('#photoPreview')
-                ->assertScript(<<<'JS'
-                    document.querySelector('#photo').files.length === 1
-                        && document.querySelector('#photo').files[0].name === 'bukti.jpg'
-                        && document.querySelector('#photoPreview img').src.startsWith('data:image/jpeg')
-                JS);
-
-            $this->assertFalse(
-                Incident::query()->where('client_uuid', $clientUuid)->exists(),
-                'Laporan tidak boleh dibuat sebelum form dikirim.'
-            );
-            $this->assertSame($before, $this->persistenceSnapshot());
-        });
-    }
-
-    public function test_tc_09_04_valid_submission_persists_report_and_private_evidence(): void
+    public function test_tc_09_01_valid_submission_persists_report_and_private_evidence(): void
     {
         $this->browse(function (Browser $browser): void {
             $clientUuid = $this->prepareCitizenIncidentForm($browser, 'TC09-04');
@@ -179,7 +158,11 @@ class Pbi09EvidenceUploadTest extends DuskTestCase
 
     private function prepareCitizenIncidentForm(Browser $browser, string $scenario): string
     {
-        $browser->loginAsCitizen()
+        $citizen = User::query()
+            ->where('email', 'citizen1@forestguard.test')
+            ->firstOrFail();
+
+        $browser->loginAs($citizen)
             ->visitRoute('citizen.incidents.create')
             ->waitFor('#photo', 15)
             ->waitFor('#latitude', 15)

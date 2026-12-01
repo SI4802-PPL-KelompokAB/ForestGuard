@@ -41,6 +41,7 @@ class Pbi25LocationPickerTest extends DuskTestCase
         ]);
     }
 
+    // Peta awal kosong, pin muncul setelah klik.
     public function test_map_starts_without_default_marker_and_shows_pin_after_map_click(): void
     {
         $this->browse(function (Browser $browser): void {
@@ -65,7 +66,7 @@ class Pbi25LocationPickerTest extends DuskTestCase
                 ->assertInputValue('#longitude', '107.6540000');
         });
     }
-
+    // Koordinat dari peta tersimpan ke database.
     public function test_citizen_submission_persists_map_coordinates_and_private_evidence(): void
     {
         if (config('filesystems.evidence_disk') !== 'local') {
@@ -113,6 +114,7 @@ class Pbi25LocationPickerTest extends DuskTestCase
         });
     }
 
+    //Pengambilan lokasi GPS saat GPS gagal.
     public function test_gps_and_manual_location_work_when_geolocation_is_unavailable_or_denied(): void
     {
         $this->browse(function (Browser $browser): void {
@@ -189,7 +191,7 @@ class Pbi25LocationPickerTest extends DuskTestCase
                 ->assertInputValue('#longitude', '107.6000000');
         });
     }
-
+    //Pin dan kolom koordinat selalu sinkron.
     public function test_dragging_pin_and_editing_coordinates_keep_marker_in_sync(): void
     {
         $this->browse(function (Browser $browser): void {
@@ -266,7 +268,7 @@ class Pbi25LocationPickerTest extends DuskTestCase
             JS);
         });
     }
-
+    // Location picker pada form laporan Ranger.
     public function test_ranger_incident_form_uses_location_picker_without_default_coordinates(): void
     {
         $this->browse(function (Browser $browser): void {
@@ -292,7 +294,7 @@ class Pbi25LocationPickerTest extends DuskTestCase
                 ->assertInputValue('#longitude', '107.6540000');
         });
     }
-
+    //Location picker pada form observasi patroli (tampilan HP 360x800).
     public function test_ranger_observation_form_shows_empty_location_picker_and_selects_map_point_on_mobile(): void
     {
         $ranger = User::where('email', 'ranger1@forestguard.test')->first()

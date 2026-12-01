@@ -289,6 +289,36 @@
                     @endforelse
                 </div>
             </x-card>
+
+            <x-card>
+                <h2 class="text-base font-bold text-slate-900 mb-3">Pembaruan Investigasi Ranger</h2>
+                <div class="space-y-4">
+                    @forelse ($incident->investigationUpdates->sortByDesc('created_at') as $update)
+                        <article class="rounded-xl border border-slate-200 p-4">
+                            <div class="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                    <p class="text-sm font-semibold text-slate-800">{{ $update->ranger?->name }}</p>
+                                    <p class="text-xs text-slate-500">{{ $update->created_at?->timezone('Asia/Jakarta')->format('d M Y, H:i') }} WIB</p>
+                                </div>
+                                <span class="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{{ $update->handlingStatus?->name }}</span>
+                            </div>
+                            <p class="mt-3 whitespace-pre-line text-sm text-slate-700">{{ $update->note }}</p>
+                            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                @foreach ($update->evidences as $evidence)
+                                    <div class="overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+                                        <img src="{{ route('evidence.show', $evidence) }}" alt="Bukti pembaruan investigasi" class="h-48 w-full object-cover"
+                                             onerror="this.hidden = true; this.nextElementSibling.hidden = false;">
+                                        <p class="p-3 text-sm text-slate-600" hidden>Foto bukti tidak dapat dimuat.</p>
+                                        <p class="bg-white p-2 text-xs text-slate-500">{{ basename($evidence->file_path) }}</p>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </article>
+                    @empty
+                        <p class="text-sm text-slate-500">Belum ada pembaruan investigasi Ranger.</p>
+                    @endforelse
+                </div>
+            </x-card>
         </div>
 
         <div class="space-y-6">

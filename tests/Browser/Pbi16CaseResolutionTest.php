@@ -2,13 +2,17 @@
 
 namespace Tests\Browser;
 
+use App\Models\AppNotification;
 use App\Models\CaseStatus;
 use App\Models\ForestArea;
 use App\Models\Incident;
 use App\Models\IncidentAssignment;
 use App\Models\IncidentType;
+use App\Models\InvestigationUpdate;
 use App\Models\StatusHistory;
 use App\Models\User;
+use App\Notifications\FieldInvestigationUpdated;
+use App\Notifications\FieldVerificationStarted;
 use Laravel\Dusk\Browser;
 use Tests\DuskTestCase;
 
@@ -31,7 +35,23 @@ class Pbi16CaseResolutionTest extends DuskTestCase
     {
         if ($this->createdIncidentIds !== []) {
             StatusHistory::whereIn('incident_id', $this->createdIncidentIds)->delete();
+            InvestigationUpdate::whereIn('incident_id', $this->createdIncidentIds)->delete();
             IncidentAssignment::whereIn('incident_id', $this->createdIncidentIds)->delete();
+
+            $notificationIds = AppNotification::query()
+                ->whereIn('type', [
+                    FieldInvestigationUpdated::class,
+                    FieldVerificationStarted::class,
+                ])
+                ->get()
+                ->filter(fn (AppNotification $notification): bool => in_array(
+                    (int) ($notification->data['incident_id'] ?? 0),
+                    $this->createdIncidentIds,
+                    true,
+                ))
+                ->modelKeys();
+            AppNotification::query()->whereKey($notificationIds)->delete();
+
             Incident::whereIn('id', $this->createdIncidentIds)->delete();
             $this->createdIncidentIds = [];
         }
@@ -128,9 +148,9 @@ class Pbi16CaseResolutionTest extends DuskTestCase
         $this->browse(function (Browser $browser) use ($incident): void {
             $browser->loginAsRanger()
                 ->visitRoute('ranger.incidents.show', $incident)
-                ->waitForText('Kasus Ditugaskan Kepada Anda')
-                ->press('Mulai Investigasi Lapangan')
-                ->waitForText('Investigation/Response')
+                ->waitForText('Mulai verifikasi lapangan')
+                ->press('Mulai verifikasi lapangan')
+                ->waitForText('Verifikasi lapangan dimulai.')
                 ->assertSee('Investigation/Response');
         });
     }
@@ -145,9 +165,11 @@ class Pbi16CaseResolutionTest extends DuskTestCase
         $this->browse(function (Browser $browser) use ($incident): void {
             $browser->loginAsRanger()
                 ->visitRoute('ranger.incidents.show', $incident)
-                ->waitForText('Investigasi Lapangan Selesai?')
-                ->press('Pindahkan ke Monitoring')
-                ->waitForText('Monitoring')
+                ->waitFor('#handling_status_id')
+                ->type('note', 'DUSK-PBI16 Pembaruan menuju Monitoring.')
+                ->select('handling_status_id', (string) CaseStatus::where('name', 'Monitoring')->value('id'))
+                ->press('Kirim pembaruan')
+                ->waitForText('Pembaruan hasil investigasi berhasil dikirim.')
                 ->assertSee('Monitoring');
         });
     }

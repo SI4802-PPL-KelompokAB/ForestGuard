@@ -52,6 +52,9 @@ class IncidentController extends Controller
             'statusHistories.fromStatus',
             'statusHistories.toStatus',
             'statusHistories.changedBy',
+            'investigationUpdates.ranger',
+            'investigationUpdates.handlingStatus',
+            'investigationUpdates.evidences',
         ]);
 
         $riskLevels = $incident->caseStatus->name === 'Under Verification'

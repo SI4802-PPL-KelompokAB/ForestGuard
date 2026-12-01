@@ -26,6 +26,12 @@ use PHPUnit\Framework\Attributes\BeforeClass;
 
 abstract class DuskTestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->ensureSeededDatabase();
+    }
+
     /**
      * Leave script-driven pages before database migration callbacks run.
      * The health request drains earlier requests on the single-worker test server.
@@ -188,7 +194,7 @@ abstract class DuskTestCase extends BaseTestCase
         );
 
         if (filter_var(env('DUSK_SLOW_MODE', false), FILTER_VALIDATE_BOOLEAN)) {
-            $delayMilliseconds = max(0, min(10000, (int) env('DUSK_SLOW_MS', 1000)));
+            $delayMilliseconds = max(0, min(10000, (int) env('DUSK_SLOW_MS', 5000)));
 
             $driver->setCommandExecutor(new class($driver->getCommandExecutor(), $delayMilliseconds) implements WebDriverCommandExecutor
             {

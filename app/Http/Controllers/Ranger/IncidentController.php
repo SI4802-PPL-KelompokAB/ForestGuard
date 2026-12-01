@@ -4,9 +4,14 @@ namespace App\Http\Controllers\Ranger;
 
 use App\Actions\Incidents\StoreIncidentReport;
 use App\Actions\Incidents\TransitionIncidentStatus;
+use App\Actions\Ranger\StartFieldVerification;
+use App\Actions\Ranger\SubmitInvestigationUpdate;
 use App\Enums\PatrolStatus;
+use App\Exceptions\InvalidStatusTransitionException;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Ranger\SubmitInvestigationUpdateRequest;
 use App\Http\Requests\StoreIncidentRequest;
+use App\Models\CaseStatus;
 use App\Models\ForestArea;
 use App\Models\Incident;
 use App\Models\IncidentType;
@@ -14,6 +19,7 @@ use App\Models\Observation;
 use App\Models\Patrol;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class IncidentController extends Controller
@@ -26,8 +32,9 @@ class IncidentController extends Controller
             ->whereHas('caseStatus', fn ($query) => $query->where('name', '!=', 'Rejected'))
             ->latest('occurred_at')
             ->paginate(15);
+        $statuses = CaseStatus::orderBy('sequence')->get();
 
-        return view('ranger.incidents.index', compact('incidents'));
+        return view('ranger.incidents.index', compact('incidents', 'statuses'));
     }
 
     public function create(Request $request): View
@@ -85,13 +92,87 @@ class IncidentController extends Controller
         $incident->load(['caseStatus', 'patrol']);
         $rangerId = $request->user()->id;
         $isReporter = $incident->reporter_id === $rangerId;
-        abort_unless($isReporter || ($incident->caseStatus->name !== 'Rejected' && (
-            $incident->patrol?->ranger_id === $rangerId || $incident->assignments()->where('ranger_id', $rangerId)->exists()
-        )), 404);
+        $isAssigned = $incident->assignments()->where('ranger_id', $rangerId)->exists();
 
-        $incident->load(['incidentType', 'forestArea', 'evidences', 'statusHistories.fromStatus', 'statusHistories.toStatus', 'statusHistories.changedBy']);
+        if ($request->routeIs('ranger.cases.show')) {
+            abort_unless($request->user()->isRanger() && $isAssigned, 403);
+        } else {
+            abort_unless($isReporter || ($incident->caseStatus->name !== 'Rejected' && (
+                $incident->patrol?->ranger_id === $rangerId || $isAssigned
+            )), 404);
+        }
 
-        return view('ranger.incidents.show', compact('incident'));
+        $incident->load([
+            'incidentType',
+            'forestArea',
+            'riskLevel',
+            'evidences',
+            'assignments.ranger',
+            'statusHistories.fromStatus',
+            'statusHistories.toStatus',
+            'statusHistories.changedBy',
+            'investigationUpdates.ranger',
+            'investigationUpdates.handlingStatus',
+            'investigationUpdates.evidences',
+        ]);
+
+        $statuses = CaseStatus::orderBy('sequence')->get();
+        $currentStatus = $incident->caseStatus;
+        $allowedHandlingStatuses = collect();
+        if (in_array($currentStatus->name, ['Investigation/Response', 'Monitoring'], true)) {
+            $allowedHandlingStatuses->push($currentStatus);
+            $nextStatus = $statuses
+                ->where('is_terminal', false)
+                ->where('sequence', '>', $currentStatus->sequence)
+                ->sortBy('sequence')
+                ->first();
+            if ($nextStatus) {
+                $allowedHandlingStatuses->push($nextStatus);
+            }
+        }
+
+        return view('ranger.incidents.show', compact('incident', 'statuses', 'allowedHandlingStatuses', 'isAssigned'));
+    }
+
+    public function startVerification(
+        Request $request,
+        Incident $incident,
+        StartFieldVerification $action,
+    ): RedirectResponse {
+        try {
+            $action->handle($request->user(), $incident);
+        } catch (InvalidStatusTransitionException $exception) {
+            return back()->withErrors(['status' => $exception->getMessage()]);
+        }
+
+        return to_route('ranger.cases.show', $incident)
+            ->with('status', 'Verifikasi lapangan dimulai. Status berubah menjadi Investigation/Response.');
+    }
+
+    public function submitInvestigation(
+        SubmitInvestigationUpdateRequest $request,
+        Incident $incident,
+        SubmitInvestigationUpdate $action,
+    ): RedirectResponse {
+        try {
+            $action->handle(
+                $request->user(),
+                $incident,
+                $request->validated(),
+                $request->file('photo'),
+            );
+        } catch (InvalidStatusTransitionException $exception) {
+            return back()->withErrors(['handling_status_id' => $exception->getMessage()]);
+        } catch (ValidationException $exception) {
+            throw $exception;
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return back()->withInput($request->except(['photo']))->with('error', 'Pembaruan investigasi gagal disimpan. Silakan coba lagi.');
+        }
+
+        return to_route('ranger.cases.show', $incident)
+            ->with('status', 'Pembaruan hasil investigasi berhasil dikirim.');
     }
 
     public function updateStatus(Request $request, Incident $incident, TransitionIncidentStatus $action): RedirectResponse
