@@ -21,7 +21,7 @@
         if ($user?->isRanger()) {
             $navItems[] = ['label' => 'Beranda Ranger', 'href' => route('ranger.home'), 'active' => 'ranger.home'];
             $navItems[] = ['label' => 'Patroli', 'href' => route('ranger.patrols.index'), 'active' => 'ranger.patrols.*'];
-            $navItems[] = ['label' => 'Tugas Kasus', 'href' => route('ranger.cases.index'), 'active' => 'ranger.cases.*'];
+            $navItems[] = ['label' => 'Kasus', 'href' => route('ranger.cases.index'), 'active' => 'ranger.cases.*'];
             $navItems[] = ['label' => 'Lapor Insiden', 'href' => route('ranger.incidents.create'), 'active' => 'ranger.incidents.*'];
         }
         if ($user?->isAdmin()) {

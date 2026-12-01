@@ -74,6 +74,9 @@ Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ra
     Route::post('/laporan', [RangerIncidentController::class, 'store'])->name('incidents.store');
     Route::get('/laporan/{incident}', [RangerIncidentController::class, 'show'])->name('incidents.show');
     Route::get('/kasus', [RangerIncidentController::class, 'index'])->name('cases.index');
+    Route::get('/kasus/{incident}', [RangerIncidentController::class, 'show'])->name('cases.show');
+    Route::post('/kasus/{incident}/mulai-verifikasi', [RangerIncidentController::class, 'startVerification'])->name('cases.start-verification');
+    Route::post('/kasus/{incident}/pembaruan', [RangerIncidentController::class, 'submitInvestigation'])->name('cases.investigation-update');
     Route::post('/kasus/{incident}/status', [RangerIncidentController::class, 'updateStatus'])->name('cases.update-status');
 });
 
