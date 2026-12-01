@@ -2,11 +2,24 @@
 
 namespace Tests;
 
+use App\Models\CaseStatus;
+use App\Models\User;
+use Database\Seeders\CaseStatusSeeder;
+use Database\Seeders\ForestAreaSeeder;
+use Database\Seeders\IncidentTypeSeeder;
+use Database\Seeders\RiskLevelSeeder;
+use Database\Seeders\RoleSeeder;
 use Database\Seeders\UserSeeder;
 use Facebook\WebDriver\Chrome\ChromeOptions;
 use Facebook\WebDriver\Remote\DesiredCapabilities;
+use Facebook\WebDriver\Remote\DriverCommand;
 use Facebook\WebDriver\Remote\RemoteWebDriver;
+use Facebook\WebDriver\Remote\WebDriverCommand;
+use Facebook\WebDriver\Remote\WebDriverResponse;
+use Facebook\WebDriver\WebDriverCommandExecutor;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Dusk\Browser;
 use Laravel\Dusk\Chrome\ChromeProcess;
 use Laravel\Dusk\TestCase as BaseTestCase;
@@ -14,6 +27,31 @@ use Symfony\Component\Process\Process;
 
 abstract class DuskTestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->ensureSeededDatabase();
+    }
+
+    /**
+     * Leave script-driven pages before database migration callbacks run.
+     * The health request drains earlier requests on the single-worker test server.
+     */
+    protected function tearDown(): void
+    {
+        try {
+            foreach (static::$browsers as $browser) {
+                $browser->blank();
+            }
+
+            if (count(static::$browsers) > 0) {
+                Http::timeout(15)->get($this->baseUrl().'/up')->throw();
+            }
+        } finally {
+            parent::tearDown();
+        }
+    }
+
     /**
      * Prepare for Dusk test execution.
      */
@@ -174,6 +212,31 @@ abstract class DuskTestCase extends BaseTestCase
     }
 
     /**
+     * Ensure tables and baseline seed data exist without dropping or resetting existing data.
+     * Safe for persistent databases (Supabase) and recovers CI state if prior tests rolled back.
+     */
+    protected function ensureSeededDatabase(): void
+    {
+        if (! Schema::hasTable('users')) {
+            $this->artisan('migrate', ['--force' => true]);
+        }
+
+        $hasBaselineUsers = User::where('email', 'admin@forestguard.test')->exists();
+        $hasStatuses = CaseStatus::where('name', 'Verified')->exists();
+
+        if (! $hasBaselineUsers || ! $hasStatuses) {
+            $this->seed([
+                RoleSeeder::class,
+                CaseStatusSeeder::class,
+                IncidentTypeSeeder::class,
+                RiskLevelSeeder::class,
+                ForestAreaSeeder::class,
+                UserSeeder::class,
+            ]);
+        }
+    }
+
+    /**
      * Build the process to run the Chromedriver without process timeout.
      *
      * @return Process
@@ -192,15 +255,15 @@ abstract class DuskTestCase extends BaseTestCase
      */
     protected function shouldStartMaximized(): bool
     {
-        return true;
+        return $this->hasHeadlessDisabled();
     }
 
     /**
-     * Always disable headless mode so the browser window GUI is always visible on screen.
+     * Disable headless mode when DUSK_HEADLESS_DISABLED=true so CI stays headless.
      */
     protected function hasHeadlessDisabled(): bool
     {
-        return true;
+        return filter_var(env('DUSK_HEADLESS_DISABLED', false), FILTER_VALIDATE_BOOLEAN);
     }
 
     /**
@@ -230,9 +293,41 @@ abstract class DuskTestCase extends BaseTestCase
         );
         $capabilities->setCapability('goog:loggingPrefs', ['browser' => 'ALL']);
 
-        return RemoteWebDriver::create(
+        $driver = RemoteWebDriver::create(
             $_ENV['DUSK_DRIVER_URL'] ?? env('DUSK_DRIVER_URL') ?? 'http://localhost:9515',
             $capabilities
         );
+
+        if (filter_var(env('DUSK_SLOW_MODE', false), FILTER_VALIDATE_BOOLEAN)) {
+            $delayMilliseconds = max(0, min(10000, (int) env('DUSK_SLOW_MS', 5000)));
+
+            $driver->setCommandExecutor(new class($driver->getCommandExecutor(), $delayMilliseconds) implements WebDriverCommandExecutor
+            {
+                public function __construct(
+                    private WebDriverCommandExecutor $executor,
+                    private int $delayMilliseconds,
+                ) {}
+
+                public function execute(WebDriverCommand $command): WebDriverResponse
+                {
+                    if (in_array($command->getName(), [
+                        DriverCommand::GET,
+                        DriverCommand::CLICK_ELEMENT,
+                        DriverCommand::SEND_KEYS_TO_ELEMENT,
+                        DriverCommand::SEND_KEYS_TO_ACTIVE_ELEMENT,
+                        DriverCommand::SUBMIT_ELEMENT,
+                        DriverCommand::CLICK,
+                        DriverCommand::DOUBLE_CLICK,
+                        DriverCommand::ACTIONS,
+                    ], true)) {
+                        usleep($this->delayMilliseconds * 1000);
+                    }
+
+                    return $this->executor->execute($command);
+                }
+            });
+        }
+
+        return $driver;
     }
 }

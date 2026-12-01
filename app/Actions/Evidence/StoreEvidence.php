@@ -112,6 +112,11 @@ class StoreEvidence
                     if (! $disk->put($filePath, $stream, ['visibility' => 'private'])) {
                         throw new RuntimeException('Gagal menyimpan bukti foto ke storage privat.');
                     }
+                    $disk->setVisibility($filePath, 'private');
+                    $diskConfig = config("filesystems.disks.{$diskName}", []);
+                    if (($diskConfig['driver'] ?? null) !== 'local' && $disk->getVisibility($filePath) !== 'private') {
+                        throw new RuntimeException('Bukti foto tidak dapat dipastikan tersimpan secara privat.');
+                    }
                 } finally {
                     if (is_resource($stream)) {
                         fclose($stream);

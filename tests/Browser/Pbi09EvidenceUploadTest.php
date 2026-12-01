@@ -6,6 +6,7 @@ use App\Models\Evidence;
 use App\Models\ForestArea;
 use App\Models\Incident;
 use App\Models\IncidentType;
+use App\Models\User;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Laravel\Dusk\Browser;
@@ -34,6 +35,10 @@ class Pbi09EvidenceUploadTest extends DuskTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        if (config('filesystems.evidence_disk') !== 'local') {
+            throw new RuntimeException('Set EVIDENCE_DISK=local for Dusk evidence persistence tests.');
+        }
 
         $this->temporaryDirectory = sys_get_temp_dir().DIRECTORY_SEPARATOR.'dusk-pbi09-'.Str::uuid();
 
@@ -82,26 +87,36 @@ class Pbi09EvidenceUploadTest extends DuskTestCase
         }
     }
 
-    public function test_tc_09_01_valid_jpg_is_selected_and_previewed_without_submission(): void
+
+    public function test_tc_09_01_valid_submission_persists_report_and_private_evidence(): void
     {
         $this->browse(function (Browser $browser): void {
-            $clientUuid = $this->prepareCitizenIncidentForm($browser, 'TC09-01');
+            $clientUuid = $this->prepareCitizenIncidentForm($browser, 'TC09-04');
             $before = $this->persistenceSnapshot();
 
             $browser->attach('#photo', $this->validJpegPath)
-                ->waitUntil('document.querySelector("#photoPreview").classList.contains("hidden") === false', 15)
-                ->assertVisible('#photoPreview')
-                ->assertScript(<<<'JS'
-                    document.querySelector('#photo').files.length === 1
-                        && document.querySelector('#photo').files[0].name === 'bukti.jpg'
-                        && document.querySelector('#photoPreview img').src.startsWith('data:image/jpeg')
-                JS);
+                ->press('Kirim Laporan')
+                ->waitForText('Laporan berhasil terkirim', 15)
+                ->assertSee('Laporan berhasil terkirim');
 
-            $this->assertFalse(
-                Incident::query()->where('client_uuid', $clientUuid)->exists(),
-                'Laporan tidak boleh dibuat sebelum form dikirim.'
-            );
-            $this->assertSame($before, $this->persistenceSnapshot());
+            $incident = Incident::query()->where('client_uuid', $clientUuid)->firstOrFail();
+            $evidence = Evidence::query()->where('incident_id', $incident->id)->sole();
+
+            $this->assertSame($clientUuid, $incident->client_uuid);
+            $this->assertSame($incident->id, $evidence->incident_id);
+            $after = $this->persistenceSnapshot();
+            $this->assertSame([$evidence->file_path], array_values(array_diff($after['files'], $before['files'])));
+
+            $photoSelector = 'img[src="'.route('evidence.show', $evidence).'"]';
+            $browser->loginAsAdmin()
+                ->visitRoute('admin.incidents.show', $incident)
+                ->waitFor($photoSelector)
+                ->waitUntil(
+                    'document.querySelector('.json_encode($photoSelector, JSON_THROW_ON_ERROR).')?.naturalWidth > 0',
+                    15,
+                    'Foto bukti privat tidak berhasil dimuat pada detail kasus.',
+                )
+                ->assertVisible($photoSelector);
         });
     }
 
@@ -143,7 +158,11 @@ class Pbi09EvidenceUploadTest extends DuskTestCase
 
     private function prepareCitizenIncidentForm(Browser $browser, string $scenario): string
     {
-        $browser->loginAsCitizen()
+        $citizen = User::query()
+            ->where('email', 'citizen1@forestguard.test')
+            ->firstOrFail();
+
+        $browser->loginAs($citizen)
             ->visitRoute('citizen.incidents.create')
             ->waitFor('#photo', 15)
             ->waitFor('#latitude', 15)
@@ -217,7 +236,7 @@ class Pbi09EvidenceUploadTest extends DuskTestCase
      */
     private function persistenceSnapshot(): array
     {
-        $files = Storage::disk('public')->allFiles('evidences/incidents');
+        $files = Storage::disk('local')->allFiles('evidences');
         sort($files, SORT_STRING);
 
         return [
