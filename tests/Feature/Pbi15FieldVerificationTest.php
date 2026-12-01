@@ -16,6 +16,7 @@ use Database\Seeders\RiskLevelSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -271,6 +272,10 @@ class Pbi15FieldVerificationTest extends TestCase
         $this->actingAs($citizen)
             ->post(route('ranger.cases.start-verification', $incident))
             ->assertForbidden();
+
+        Auth::logout();
+        $this->assertGuest();
+
         $this->post(route('ranger.cases.start-verification', $incident))
             ->assertRedirect(route('login'));
     }

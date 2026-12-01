@@ -212,7 +212,9 @@ class Pbi16CaseResolutionTest extends TestCase
             ->get(route('ranger.incidents.show', $incident))
             ->assertOk()
             ->assertSee($incident->code)
-            ->assertSee('Pindahkan ke Monitoring');
+            ->assertSee('Tindakan')
+            ->assertSee('Status penanganan')
+            ->assertSee('Monitoring');
     }
 
     // ─── Admin melihat panel Monitoring dan Resolved ───────────────────────────
