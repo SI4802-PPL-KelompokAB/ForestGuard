@@ -36,7 +36,7 @@ class Patrol extends Model
             'scheduled_at' => PatrolTimestamp::class,
             'started_at' => PatrolTimestamp::class,
             'ended_at' => PatrolTimestamp::class,
-            'total_distance_km' => 'decimal:3' ,
+            'total_distance_km' => 'decimal:3',
             'status' => PatrolStatus::class,
             'created_at' => PatrolTimestamp::class,
         ];
@@ -54,6 +54,29 @@ class Patrol extends Model
         }
 
         return max(0, ($this->ended_at?->getTimestamp() ?? now('UTC')->getTimestamp()) - $this->started_at->getTimestamp());
+    }
+
+    public function formattedDuration(): string
+    {
+        $seconds = $this->durationSeconds();
+
+        if ($seconds === null) {
+            return '—';
+        }
+
+        return sprintf('%02d:%02d:%02d', intdiv($seconds, 3600), intdiv($seconds % 3600, 60), $seconds % 60);
+    }
+
+    public function formattedDistanceKm(): string
+    {
+        if ($this->total_distance_km === null) {
+            return '—';
+        }
+
+        $trimmed = rtrim(rtrim(number_format((float) $this->total_distance_km, 3, ',', '.'), '0'), ',');
+        $display = str_contains($trimmed, ',') ? $trimmed : $trimmed.',0';
+
+        return $display.' km';
     }
 
     /** @return array{id: int, code: string, status: string, started_at: ?string, ended_at: ?string, duration_seconds: ?int, total_distance_km: ?string} */

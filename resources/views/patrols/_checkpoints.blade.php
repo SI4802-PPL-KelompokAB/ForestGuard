@@ -20,7 +20,7 @@
                     <p class="break-words text-xs text-slate-500">GPS kunjungan: {{ $planned->latitude }}, {{ $planned->longitude }}</p>
                 @else
                     <p class="text-xs text-slate-500">Belum dikunjungi</p>
-                    @if ($nextCheckpoint?->id === $planned->id)
+                    @if ($nextCheckpoint?->id === $planned->id && $patrol->status !== \App\Enums\PatrolStatus::Completed)
                         <p data-next-checkpoint class="text-xs font-semibold text-forest-700">Checkpoint berikutnya</p>
                     @endif
                 @endif

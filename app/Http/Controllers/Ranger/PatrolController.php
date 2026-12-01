@@ -20,18 +20,34 @@ class PatrolController extends Controller
 {
     public function index(Request $request): View
     {
+        $baseQuery = $request->user()->patrols()
+            ->with('forestArea')
+            ->withCount(['patrolCheckpoints', 'tracks', 'observations']);
+
         return view('ranger.patrols.index', [
-            'patrols' => $request->user()->patrols()->with('forestArea')->withCount('patrolCheckpoints')
+            'patrols' => (clone $baseQuery)
                 ->orderByRaw('CASE WHEN status = ? THEN 0 WHEN status = ? THEN 1 ELSE 2 END', [PatrolStatus::InProgress->value, PatrolStatus::Assigned->value])
                 ->orderByRaw('CASE WHEN status = ? THEN scheduled_at END ASC', [PatrolStatus::Assigned->value])
                 ->orderByDesc('ended_at')->orderBy('id')->paginate(15),
+            'assignedPatrols' => (clone $baseQuery)
+                ->whereIn('status', [PatrolStatus::InProgress->value, PatrolStatus::Assigned->value])
+                ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [PatrolStatus::InProgress->value])
+                ->orderBy('scheduled_at')->orderBy('id')->get(),
+            'completedPatrols' => (clone $baseQuery)
+                ->where('status', PatrolStatus::Completed->value)
+                ->orderByDesc('ended_at')->orderBy('id')
+                ->paginate(12, ['*'], 'history_page')
+                ->withQueryString(),
             'activePatrol' => $this->activePatrol($request->user()),
         ]);
     }
 
     public function show(Request $request, int $patrol): Response|JsonResponse
     {
-        $patrol = $request->user()->patrols()->with(['forestArea', 'ranger', 'creator', 'patrolCheckpoints.checkpoint', 'observations.evidences'])->findOrFail($patrol);
+        $patrol = $request->user()->patrols()
+            ->with(['forestArea', 'ranger', 'creator', 'patrolCheckpoints.checkpoint', 'observations.evidences'])
+            ->withCount('tracks')
+            ->findOrFail($patrol);
         $active = $this->activePatrol($request->user());
 
         if ($request->expectsJson()) {

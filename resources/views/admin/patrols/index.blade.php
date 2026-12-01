@@ -1,24 +1,94 @@
 @extends('layouts.app')
 
-@section('title', 'Penugasan patroli')
+@section('title', 'Penugasan & Riwayat Patroli')
 
 @section('content')
-    <h1 class="mb-5 text-xl font-semibold text-forest-900">Penugasan patroli</h1>
+    <div class="mb-5">
+        <h1 class="text-xl font-semibold text-forest-900">Penugasan & Riwayat Patroli</h1>
+        <p class="text-sm text-slate-500">Kelola penugasan aktif dan audit riwayat patroli seluruh ranger</p>
+    </div>
+
     <div class="grid min-w-0 gap-6 xl:grid-cols-3">
         <x-card class="min-w-0 xl:col-span-2">
+            {{-- Status Filter Tabs & Search --}}
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <nav aria-label="Filter status patroli" class="flex flex-wrap gap-1.5" data-admin-patrol-filters>
+                    @php
+                        $tabs = [
+                            ['label' => 'Semua', 'value' => null],
+                            ['label' => 'Ditugaskan', 'value' => \App\Enums\PatrolStatus::Assigned->value],
+                            ['label' => 'Berlangsung', 'value' => \App\Enums\PatrolStatus::InProgress->value],
+                            ['label' => 'Riwayat Selesai', 'value' => \App\Enums\PatrolStatus::Completed->value],
+                        ];
+                    @endphp
+                    @foreach ($tabs as $tab)
+                        @php
+                            $isActive = $statusFilter === $tab['value'];
+                        @endphp
+                        <a href="{{ route('admin.patrols.index', array_filter(['status' => $tab['value'], 'forest_area_id' => $forestAreaFilter, 'q' => $search])) }}"
+                           class="rounded-full px-3 py-1.5 text-xs font-semibold transition-colors {{ $isActive ? 'bg-forest-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
+                            {{ $tab['label'] }}
+                        </a>
+                    @endforeach
+                </nav>
+
+                <form method="GET" action="{{ route('admin.patrols.index') }}" class="flex flex-wrap items-center gap-2">
+                    @if ($statusFilter)
+                        <input type="hidden" name="status" value="{{ $statusFilter }}">
+                    @endif
+                    <select name="forest_area_id" aria-label="Filter area hutan" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
+                        <option value="">Semua area</option>
+                        @foreach ($areas as $area)
+                            <option value="{{ $area->id }}" @selected($forestAreaFilter === $area->id)>{{ $area->name }}</option>
+                        @endforeach
+                    </select>
+                    <input type="search" name="q" value="{{ $search }}" placeholder="Cari kode / ranger..." class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
+                    <button type="submit" class="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">Filter</button>
+                </form>
+            </div>
+
             <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                    <thead><tr><th class="p-2">Kode</th><th class="p-2">Ranger</th><th class="p-2">Area</th><th class="p-2">Jadwal</th><th class="p-2">Status</th><th class="p-2">Jarak</th></tr></thead>
+                <table class="w-full text-left text-sm" data-admin-patrol-table>
+                    <thead>
+                        <tr class="border-b border-slate-200 text-xs uppercase text-slate-500">
+                            <th class="p-2">Kode</th>
+                            <th class="p-2">Ranger</th>
+                            <th class="p-2">Area</th>
+                            <th class="p-2">Jadwal</th>
+                            <th class="p-2">Status</th>
+                            <th class="p-2">Durasi</th>
+                            <th class="p-2">Jarak</th>
+                        </tr>
+                    </thead>
                     <tbody>
                     @forelse ($patrols as $patrol)
-                        <tr class="border-t border-slate-200">
-                            <td class="p-2"><a class="text-forest-700 underline" href="{{ route('admin.patrols.show', $patrol) }}">{{ $patrol->code }}</a></td>
-                            <td class="p-2">{{ $patrol->ranger->name }}</td><td class="p-2">{{ $patrol->forestArea->name }}</td>
-                            <td class="p-2">{{ $patrol->scheduled_at->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</td>
-                            <td class="p-2">{{ $patrol->status->value }}</td><td class="p-2">{{ $patrol->total_distance_km === null ? '—' : $patrol->total_distance_km.' km' }}</td>
+                        @php
+                            $isCompleted = $patrol->status === \App\Enums\PatrolStatus::Completed;
+                            $isInProgress = $patrol->status === \App\Enums\PatrolStatus::InProgress;
+                        @endphp
+                        <tr class="border-t border-slate-200 hover:bg-slate-50">
+                            <td class="p-2 font-mono text-xs">
+                                <a class="font-semibold text-forest-700 underline" href="{{ route('admin.patrols.show', $patrol) }}">{{ $patrol->code }}</a>
+                            </td>
+                            <td class="p-2">{{ $patrol->ranger->name }}</td>
+                            <td class="p-2">{{ $patrol->forestArea->name }}</td>
+                            <td class="p-2 whitespace-nowrap">{{ $patrol->scheduled_at->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</td>
+                            <td class="p-2">
+                                @if ($isCompleted)
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">Selesai</span>
+                                @elseif ($isInProgress)
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">Berlangsung</span>
+                                @else
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">Ditugaskan</span>
+                                @endif
+                            </td>
+                            <td class="p-2 whitespace-nowrap text-xs text-slate-600">{{ $patrol->formattedDuration() }}</td>
+                            <td class="p-2 whitespace-nowrap font-medium text-slate-700">
+                                {{ $patrol->total_distance_km === null ? ($isCompleted ? '0,0 km' : '—') : $patrol->formattedDistanceKm() }}
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6" class="p-4">Belum ada penugasan patroli.</td></tr>
+                        <tr><td colspan="7" class="p-4 text-center text-slate-500">Belum ada data patroli yang sesuai.</td></tr>
                     @endforelse
                     </tbody>
                 </table>
