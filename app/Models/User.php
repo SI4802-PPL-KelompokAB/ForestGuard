@@ -92,7 +92,12 @@ class User extends Authenticatable
 
     public function appNotifications(): HasMany
     {
-        return $this->hasMany(AppNotification::class);
+        return $this->notifications();
+    }
+
+    public function notifications(): HasMany
+    {
+        return $this->hasMany(AppNotification::class, 'user_id');
     }
 
     public function syncRecords(): HasMany

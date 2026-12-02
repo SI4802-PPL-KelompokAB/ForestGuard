@@ -38,8 +38,25 @@
     <div class="min-h-dvh md:flex">
         <aside class="hidden w-64 shrink-0 bg-forest-900 text-white md:flex md:flex-col">
             <div class="px-5 py-6">
-                <p class="text-lg font-semibold">ForestGuard</p>
-                <p class="mt-1 text-sm text-forest-100">{{ $user?->name }}</p>
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <p class="text-lg font-semibold">ForestGuard</p>
+                        <p class="mt-1 text-sm text-forest-100">{{ $user?->name }}</p>
+                    </div>
+                    <a href="{{ route('notifications.index') }}"
+                       dusk="notification-bell"
+                       aria-label="Notifikasi"
+                       class="relative rounded-lg p-2 text-white hover:bg-forest-800">
+                        <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-4.5-5.8V4a1.5 1.5 0 0 0-3 0v1.2A6 6 0 0 0 6 11v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 0 1-6 0m6 0H9" />
+                        </svg>
+                        @if ($unreadNotificationCount > 0)
+                            <span dusk="notification-badge" class="absolute -right-1 -top-1 inline-flex min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                                {{ $unreadNotificationCount > 99 ? '99+' : $unreadNotificationCount }}
+                            </span>
+                        @endif
+                    </a>
+                </div>
             </div>
             <nav class="flex flex-1 flex-col gap-1 px-3">
                 @foreach ($navItems as $item)
@@ -61,10 +78,25 @@
                     <p class="text-sm font-semibold text-forest-800">ForestGuard</p>
                     <p class="text-xs text-slate-500">{{ $user?->name }}</p>
                 </div>
-                <form method="POST" action="{{ route('logout') }}">
-                    @csrf
-                    <button type="submit" class="rounded-md bg-forest-700 px-3 py-1.5 text-sm text-white">Keluar</button>
-                </form>
+                <div class="flex items-center gap-3">
+                    <a href="{{ route('notifications.index') }}"
+                       dusk="notification-bell"
+                       aria-label="Notifikasi"
+                       class="relative rounded-lg p-2 text-forest-800 hover:bg-forest-50">
+                        <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 0 0-4.5-5.8V4a1.5 1.5 0 0 0-3 0v1.2A6 6 0 0 0 6 11v3.2a2 2 0 0 1-.6 1.4L4 17h5m6 0a3 3 0 0 1-6 0m6 0H9" />
+                        </svg>
+                        @if ($unreadNotificationCount > 0)
+                            <span dusk="notification-badge" class="absolute -right-1 -top-1 inline-flex min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                                {{ $unreadNotificationCount > 99 ? '99+' : $unreadNotificationCount }}
+                            </span>
+                        @endif
+                    </a>
+                    <form method="POST" action="{{ route('logout') }}">
+                        @csrf
+                        <button type="submit" class="rounded-md bg-forest-700 px-3 py-1.5 text-sm text-white">Keluar</button>
+                    </form>
+                </div>
             </header>
 
             <main class="flex-1 px-4 py-5 md:px-8">

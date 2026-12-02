@@ -7,6 +7,7 @@ use App\Models\Evidence;
 use App\Models\Incident;
 use App\Models\StatusHistory;
 use App\Models\User;
+use App\Support\NotificationDispatcher;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -16,6 +17,10 @@ use Throwable;
 
 class StoreIncidentReport
 {
+    public function __construct(
+        private readonly NotificationDispatcher $notificationDispatcher,
+    ) {}
+
     /**
      * Store a new incident report with its photo evidence and initial status history.
      *
@@ -98,6 +103,8 @@ class StoreIncidentReport
                 'note' => 'Laporan insiden berhasil dibuat',
                 'changed_at' => now(),
             ]);
+
+            $this->notificationDispatcher->incidentReported($incident);
 
             return $incident->fresh(['evidences', 'caseStatus', 'statusHistories', 'incidentType', 'forestArea']);
         });

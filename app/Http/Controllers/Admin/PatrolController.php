@@ -22,7 +22,10 @@ class PatrolController extends Controller
     public function index(Request $request): View
     {
         $statusFilter = $this->resolveStatusFilter($request->string('status')->trim()->toString());
-        $forestAreaFilter = $request->integer('forest_area_id');
+        $forestAreaFilter = $request->integer(
+            'filter_forest_area_id',
+            $request->integer('forest_area_id')
+        );
         $search = $request->string('q')->trim()->toString();
 
         $patrolsQuery = Patrol::with(['ranger', 'forestArea'])
