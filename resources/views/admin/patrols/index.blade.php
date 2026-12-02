@@ -36,7 +36,7 @@
                     @if ($statusFilter)
                         <input type="hidden" name="status" value="{{ $statusFilter }}">
                     @endif
-                    <select name="forest_area_id" aria-label="Filter area hutan" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
+                    <select id="filter_forest_area_id" name="filter_forest_area_id" aria-label="Filter area hutan" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs">
                         <option value="">Semua area</option>
                         @foreach ($areas as $area)
                             <option value="{{ $area->id }}" @selected($forestAreaFilter === $area->id)>{{ $area->name }}</option>
@@ -88,7 +88,15 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="p-4 text-center text-slate-500">Belum ada data patroli yang sesuai.</td></tr>
+                        <tr>
+                            <td colspan="7" class="p-4 text-center text-slate-500">
+                                @if ($statusFilter || $forestAreaFilter || $search !== '')
+                                    Tidak ada data patroli yang sesuai dengan filter.
+                                @else
+                                    Belum ada penugasan patroli.
+                                @endif
+                            </td>
+                        </tr>
                     @endforelse
                     </tbody>
                 </table>

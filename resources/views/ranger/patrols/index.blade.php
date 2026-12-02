@@ -97,7 +97,7 @@
                 </div>
             @empty
                 <div class="col-span-full flex flex-col items-center gap-2 rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-slate-500">
-                    <p class="text-sm font-medium">Tidak ada penugasan patroli aktif.</p>
+                    <p class="font-medium">Belum ada tugas patroli untuk Anda.</p>
                 </div>
             @endforelse
         </div>
