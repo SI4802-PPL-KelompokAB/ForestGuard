@@ -170,13 +170,19 @@ class Pbi13IncidentVerificationTest extends TestCase
         $this->assertSame($admin->id, $incident->statusHistories()->where('from_status_id', $start->to_status_id)->sole()->changed_by);
         $notification = AppNotification::sole();
         $this->assertSame($reporter->id, $notification->user_id);
-        $this->assertSame(['incident_id' => $incident->id, 'code' => $incident->code, 'status' => 'Verified'], $notification->data);
+        $this->assertSame([
+            'event' => 'incident.verification_decided',
+            'message' => "Laporan {$incident->code} telah diverifikasi.",
+            'incident_id' => $incident->id,
+            'code' => $incident->code,
+            'status' => 'Verified',
+        ], $notification->data);
     }
 
     public function test_rejection_reason_is_required_trimmed_and_visible_to_the_reporter_as_text(): void
     {
-        $ranger = User::factory()->ranger()->create();
-        $incident = $this->report('Under Verification', $ranger);
+        $citizen = User::factory()->citizen()->create();
+        $incident = $this->report('Under Verification', $citizen);
         $statusRoute = route('admin.incidents.update-status', $incident);
         $this->actingAs(User::factory()->admin()->create());
 
@@ -193,11 +199,11 @@ class Pbi13IncidentVerificationTest extends TestCase
         $this->assertSame('Rejected', $incident->fresh()->caseStatus->name);
         $this->assertSame($reason, $incident->fresh()->reject_reason);
         $this->assertSame($reason, $incident->statusHistories()->sole()->note);
-        $this->assertSame('Rejected', $ranger->appNotifications()->sole()->data['status']);
+        $this->assertSame('Rejected', $citizen->appNotifications()->sole()->data['status']);
 
-        $detail = route('ranger.incidents.show', $incident);
-        $this->actingAs($ranger)->get($detail)->assertOk()->assertSee($reason)->assertDontSee($reason, false);
-        $this->actingAs(User::factory()->ranger()->create())->get($detail)->assertNotFound();
+        $detail = route('citizen.incidents.show', $incident);
+        $this->actingAs($citizen)->get($detail)->assertOk()->assertSee($reason)->assertDontSee($reason, false);
+        $this->actingAs(User::factory()->ranger()->create())->get($detail)->assertForbidden();
     }
 
     public function test_history_failure_and_outer_rollback_do_not_leave_decisions_or_notifications(): void
@@ -212,10 +218,11 @@ class Pbi13IncidentVerificationTest extends TestCase
             $action->handle($admin, $incident, 'Verified', ['risk_level_id' => $risk->id]);
             $this->assertSame('Verified', $incident->fresh()->caseStatus->name);
             $this->assertDatabaseCount('status_histories', 1);
-            $this->assertDatabaseCount('notifications', 0);
+            $this->assertDatabaseCount('notifications', 1);
         } finally {
             DB::rollBack();
         }
+        $this->assertDatabaseCount('notifications', 0);
 
         Event::listen('eloquent.creating: '.StatusHistory::class, function (): never {
             throw new RuntimeException('Riwayat gagal disimpan.');

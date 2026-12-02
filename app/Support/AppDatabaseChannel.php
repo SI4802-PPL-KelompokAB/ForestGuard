@@ -13,7 +13,7 @@ class AppDatabaseChannel
             return null;
         }
 
-        return $notifiable->appNotifications()->create([
+        return $notifiable->notifications()->create([
             'type' => $notification::class,
             'data' => $notification->toAppDatabase($notifiable),
         ]);

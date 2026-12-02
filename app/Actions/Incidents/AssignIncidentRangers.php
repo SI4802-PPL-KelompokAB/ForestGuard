@@ -7,13 +7,15 @@ use App\Models\Incident;
 use App\Models\IncidentAssignment;
 use App\Models\Role;
 use App\Models\User;
+use App\Support\NotificationDispatcher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class AssignIncidentRangers
 {
     public function __construct(
-        private readonly TransitionIncidentStatus $transitionIncidentStatus
+        private readonly TransitionIncidentStatus $transitionIncidentStatus,
+        private readonly NotificationDispatcher $notificationDispatcher,
     ) {}
 
     /**
@@ -71,6 +73,7 @@ class AssignIncidentRangers
             $this->transitionIncidentStatus->handle($actor, $lockedIncident, 'Assigned', [
                 'note' => $note !== null && trim($note) !== '' ? trim($note) : null,
             ]);
+            $this->notificationDispatcher->incidentAssigned($lockedIncident);
 
             return $lockedIncident->fresh([
                 'caseStatus',

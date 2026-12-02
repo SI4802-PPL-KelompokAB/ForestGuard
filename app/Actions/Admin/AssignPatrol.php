@@ -8,6 +8,7 @@ use App\Models\Checkpoint;
 use App\Models\ForestArea;
 use App\Models\Patrol;
 use App\Models\User;
+use App\Support\NotificationDispatcher;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -16,6 +17,10 @@ use Throwable;
 
 class AssignPatrol
 {
+    public function __construct(
+        private readonly NotificationDispatcher $notificationDispatcher,
+    ) {}
+
     /**
      * @param  array{ranger_id: int|string, forest_area_id: int|string, scheduled_at: string, checkpoint_ids: array<int, int|string>}  $data
      */
@@ -58,6 +63,8 @@ class AssignPatrol
                     'sequence' => $index + 1,
                 ]);
             }
+
+            $this->notificationDispatcher->patrolAssigned($patrol);
 
             DB::afterCommit(function () use ($patrol): void {
                 try {

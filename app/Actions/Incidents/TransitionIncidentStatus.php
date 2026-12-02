@@ -8,6 +8,7 @@ use App\Models\Incident;
 use App\Models\RiskLevel;
 use App\Models\StatusHistory;
 use App\Models\User;
+use App\Support\NotificationDispatcher;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,10 @@ use Illuminate\Validation\ValidationException;
 
 class TransitionIncidentStatus
 {
+    public function __construct(
+        private readonly NotificationDispatcher $notificationDispatcher,
+    ) {}
+
     /**
      * Allowed status transitions matrix.
      *
@@ -113,14 +118,11 @@ class TransitionIncidentStatus
             ]);
 
             if (in_array($targetStatusName, ['Verified', 'Rejected'], true)) {
-                DB::afterCommit(fn () => rescue(fn () => $lockedIncident->reporter->appNotifications()->create([
-                    'type' => 'incident.verification-decided',
-                    'data' => [
-                        'incident_id' => $lockedIncident->id,
-                        'code' => $lockedIncident->code,
-                        'status' => $targetStatusName,
-                    ],
-                ])));
+                $this->notificationDispatcher->incidentVerificationDecided($lockedIncident, $targetStatusName);
+            }
+
+            if ($targetStatusName === 'Resolved') {
+                $this->notificationDispatcher->incidentResolved($lockedIncident);
             }
 
             return $lockedIncident->fresh(['caseStatus', 'statusHistories', 'riskLevel']);

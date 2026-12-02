@@ -10,7 +10,7 @@ use App\Models\Incident;
 use App\Models\InvestigationUpdate;
 use App\Models\StatusHistory;
 use App\Models\User;
-use App\Notifications\FieldInvestigationUpdated;
+use App\Support\NotificationDispatcher;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -21,6 +21,7 @@ class SubmitInvestigationUpdate
 {
     public function __construct(
         private readonly StoreEvidence $storeEvidence,
+        private readonly NotificationDispatcher $notificationDispatcher,
     ) {}
 
     public function handle(User $ranger, Incident $incident, array $data, ?UploadedFile $photo = null): InvestigationUpdate
@@ -112,16 +113,7 @@ class SubmitInvestigationUpdate
                     ]);
                 }
 
-                $admins = User::query()
-                    ->whereHas('role', fn ($query) => $query->where('name', 'admin'))
-                    ->where('is_active', true)
-                    ->get();
-
-                DB::afterCommit(function () use ($admins, $ranger, $locked, $target): void {
-                    foreach ($admins as $admin) {
-                        $admin->notifyNow(new FieldInvestigationUpdated($locked, $ranger, $target->name));
-                    }
-                });
+                $this->notificationDispatcher->investigationUpdated($locked, $target->name);
 
                 return $update->fresh(['ranger', 'handlingStatus', 'evidences']);
             });

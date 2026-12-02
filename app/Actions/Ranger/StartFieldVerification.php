@@ -7,11 +7,15 @@ use App\Models\CaseStatus;
 use App\Models\Incident;
 use App\Models\StatusHistory;
 use App\Models\User;
-use App\Notifications\FieldVerificationStarted;
+use App\Support\NotificationDispatcher;
 use Illuminate\Support\Facades\DB;
 
 class StartFieldVerification
 {
+    public function __construct(
+        private readonly NotificationDispatcher $notificationDispatcher,
+    ) {}
+
     public function handle(User $ranger, Incident $incident): Incident
     {
         abort_unless($ranger->isRanger() && $ranger->isUsable(), 403, 'Hanya Ranger aktif yang dapat memulai verifikasi lapangan.');
@@ -42,18 +46,7 @@ class StartFieldVerification
                 'changed_at' => now(),
             ]);
 
-            $admins = User::query()
-                ->whereHas('role', fn ($query) => $query->where('name', 'admin'))
-                ->where('is_active', true)
-                ->get();
-
-            DB::afterCommit(function () use ($admins, $ranger, $locked): void {
-                foreach ($admins as $admin) {
-                    $admin->notifyNow(new FieldVerificationStarted($locked, $ranger));
-                }
-
-                $locked->reporter?->notifyNow(new FieldVerificationStarted($locked, $ranger));
-            });
+            $this->notificationDispatcher->fieldVerificationStarted($locked);
 
             return $locked->fresh(['caseStatus', 'statusHistories.changedBy', 'statusHistories.fromStatus', 'statusHistories.toStatus']);
         });

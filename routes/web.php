@@ -18,6 +18,7 @@ use App\Http\Controllers\Citizen\HomeController as CitizenHomeController;
 use App\Http\Controllers\Citizen\IncidentController as CitizenIncidentController;
 use App\Http\Controllers\EvidenceController;
 use App\Http\Controllers\EvidenceTestController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Ranger\HomeController as RangerHomeController;
 use App\Http\Controllers\Ranger\IncidentController as RangerIncidentController;
 use App\Http\Controllers\Ranger\PatrolController as RangerPatrolController;
@@ -46,6 +47,9 @@ Route::post('/logout', LogoutController::class)
 
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/bukti/{evidence}', EvidenceController::class)->name('evidence.show');
+    Route::get('/notifikasi', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifikasi/tandai-semua-dibaca', [NotificationController::class, 'markAllRead'])->name('notifications.mark-all-read');
+    Route::post('/notifikasi/{notification}/buka', [NotificationController::class, 'open'])->name('notifications.open');
 
     // Halaman Uji Komponen Upload Bukti (PBI 9).
     // Catatan: Route dan halaman ini akan dinonaktifkan setelah PBI 10 (Submit Laporan Insiden Terintegrasi) selesai diimplementasikan.

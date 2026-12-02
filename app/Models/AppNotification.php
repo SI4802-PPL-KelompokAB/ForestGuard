@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -28,6 +29,27 @@ class AppNotification extends Model
             'read_at' => 'datetime',
             'created_at' => 'datetime',
         ];
+    }
+
+    public function getIsReadAttribute(): bool
+    {
+        return $this->read_at !== null;
+    }
+
+    public function markAsRead(): bool
+    {
+        if ($this->read_at !== null) {
+            return false;
+        }
+
+        $this->read_at = now();
+
+        return $this->save();
+    }
+
+    public function scopeUnread(Builder $query): Builder
+    {
+        return $query->whereNull('read_at');
     }
 
     public function user(): BelongsTo
