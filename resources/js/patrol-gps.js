@@ -5,15 +5,16 @@ import 'leaflet/dist/leaflet.css';
 window.L = L;
 
 /**
- * PBI-07: Pelacakan Rute GPS Selama Patroli (FR-07)
+ * PBI-07 & PBI-18: Pelacakan Rute GPS Selama Patroli (FR-07, FR-12)
  * Merekam titik koordinat GPS perangkat Ranger secara berkala saat patroli berlangsung,
- * menghitung jarak akumulasi, dan memvisualisasikan rute di peta Leaflet.
+ * memvisualisasikan rute di peta Leaflet, dan menyimpannya ke IndexedDB saat offline.
  */
 
 const patrolExecution = document.querySelector('[data-patrol-execution]');
 const mapContainer = document.getElementById('patrol-map');
 const distanceDisplay = document.querySelector('[data-patrol-distance]');
 const gpsIndicator = document.querySelector('[data-gps-indicator]');
+const tracksCountDisplay = document.querySelector('[data-patrol-tracks-count]');
 
 if (mapContainer) {
     initPatrolTrackingAndMap();
@@ -21,9 +22,11 @@ if (mapContainer) {
 
 async function initPatrolTrackingAndMap() {
     const isRanger = Boolean(patrolExecution);
-    const patrolStatus = mapContainer.dataset.patrolStatus || patrolExecution?.dataset.status || '';
-    const isRunning = patrolStatus === 'Berlangsung';
-    const isCompleted = patrolStatus === 'Selesai';
+    const patrolId = patrolExecution?.dataset.patrolId ? Number(patrolExecution.dataset.patrolId) : null;
+    const patrolClientUuid = patrolExecution?.dataset.patrolUuid || null;
+    let patrolStatus = mapContainer.dataset.patrolStatus || patrolExecution?.dataset.status || '';
+    const isCompleted = () => patrolStatus === 'Selesai';
+    const isRunning = () => patrolStatus === 'Berlangsung';
     const tracksUrl = mapContainer.dataset.patrolTracksUrl;
     const recordTrackUrl = mapContainer.dataset.recordTrackUrl;
     const forestCenterLat = Number(mapContainer.dataset.forestCenterLat);
@@ -34,7 +37,6 @@ async function initPatrolTrackingAndMap() {
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
         || document.querySelector('input[name="_token"]')?.value;
 
-    // Load Leaflet dynamically if not already present
     await ensureLeafletLoaded();
 
     if (!window.L) {
@@ -42,13 +44,11 @@ async function initPatrolTrackingAndMap() {
         return;
     }
 
-    // Enforce container dimensions so Leaflet never collapses to 0 height
     mapContainer.style.height = '450px';
     mapContainer.style.minHeight = '450px';
     mapContainer.style.width = '100%';
     mapContainer.style.display = 'block';
 
-    // Default center (forest area center or Bandung region fallback)
     const map = L.map(mapContainer).setView(initialCenter, 14);
 
     setTimeout(() => {
@@ -70,23 +70,40 @@ async function initPatrolTrackingAndMap() {
     let currentMarker = null;
     const allBounds = [];
 
-    window.addEventListener('patrol-checkpoint-recorded', async () => {
+    window.addEventListener('patrol-checkpoint-recorded', async (event) => {
+        const detail = event?.detail || {};
+        if (detail.offline && Number.isFinite(Number(detail.latitude)) && Number.isFinite(Number(detail.longitude))) {
+            polyline.addLatLng([Number(detail.latitude), Number(detail.longitude)]);
+            if (tracksCountDisplay) {
+                tracksCountDisplay.textContent = String(Number(tracksCountDisplay.textContent || 0) + 1);
+            }
+            return;
+        }
+
         try {
             const response = await fetch(tracksUrl, { headers: { Accept: 'application/json' }, cache: 'no-store' });
             if (!response.ok) return;
             const result = await response.json();
-            polyline.setLatLngs(result.tracks.map(track => [Number(track.latitude), Number(track.longitude)]));
+            polyline.setLatLngs(result.tracks.map((track) => [Number(track.latitude), Number(track.longitude)]));
         } catch (error) {
             console.warn('Rute belum dapat dimuat ulang:', error);
         }
     });
 
-    // Render planned checkpoints on map if available
+    window.addEventListener('fg:offline-tracks-hydrated', (event) => {
+        const offlineTracks = event?.detail?.tracks || [];
+        offlineTracks.forEach((t) => {
+            if (Number.isFinite(Number(t.latitude)) && Number.isFinite(Number(t.longitude))) {
+                polyline.addLatLng([Number(t.latitude), Number(t.longitude)]);
+            }
+        });
+    });
+
     if (mapContainer.dataset.checkpoints) {
         try {
             const checkpoints = JSON.parse(mapContainer.dataset.checkpoints);
             if (Array.isArray(checkpoints)) {
-                checkpoints.forEach(cp => {
+                checkpoints.forEach((cp) => {
                     const lat = Number(cp.lat);
                     const lng = Number(cp.lng);
                     if (!isNaN(lat) && !isNaN(lng)) {
@@ -127,12 +144,11 @@ async function initPatrolTrackingAndMap() {
         }
     }
 
-    // Render forest area boundary if present
     if (mapContainer.dataset.forestBoundary) {
         try {
             const boundary = JSON.parse(mapContainer.dataset.forestBoundary);
             if (boundary && boundary.type === 'Polygon' && Array.isArray(boundary.coordinates?.[0])) {
-                const polygonCoords = boundary.coordinates[0].map(coord => [Number(coord[1]), Number(coord[0])]);
+                const polygonCoords = boundary.coordinates[0].map((coord) => [Number(coord[1]), Number(coord[0])]);
                 L.polygon(polygonCoords, {
                     color: '#059669',
                     weight: 2,
@@ -141,7 +157,7 @@ async function initPatrolTrackingAndMap() {
                     dashArray: '5, 5',
                 }).addTo(map).bindPopup(`Kawasan Hutan: ${mapContainer.dataset.forestAreaName || 'Area Konservasi'}`);
 
-                polygonCoords.forEach(c => allBounds.push(c));
+                polygonCoords.forEach((c) => allBounds.push(c));
             }
         } catch (e) {
             console.warn('Gagal memuat batas kawasan hutan:', e);
@@ -163,8 +179,7 @@ async function initPatrolTrackingAndMap() {
         popupAnchor: [0, -16],
     });
 
-    // Fetch existing tracks
-    if (tracksUrl) {
+    if (tracksUrl && navigator.onLine) {
         try {
             const response = await fetch(tracksUrl, {
                 headers: { Accept: 'application/json' },
@@ -173,11 +188,10 @@ async function initPatrolTrackingAndMap() {
             if (response.ok) {
                 const data = await response.json();
                 if (Array.isArray(data.tracks) && data.tracks.length > 0) {
-                    const latLngs = data.tracks.map(t => [Number(t.latitude), Number(t.longitude)]);
+                    const latLngs = data.tracks.map((t) => [Number(t.latitude), Number(t.longitude)]);
                     polyline.setLatLngs(latLngs);
-                    latLngs.forEach(coord => allBounds.push(coord));
+                    latLngs.forEach((coord) => allBounds.push(coord));
 
-                    // Marker on start point
                     L.circleMarker(latLngs[0], {
                         radius: 7,
                         color: '#047857',
@@ -185,17 +199,16 @@ async function initPatrolTrackingAndMap() {
                         fillOpacity: 1,
                     }).addTo(map).bindPopup('Titik Awal');
 
-                    // Marker on latest / end point
                     const latest = latLngs[latLngs.length - 1];
-                    if (isRunning) {
+                    if (isRunning()) {
                         currentMarker = L.marker(latest, { icon: liveIcon }).addTo(map).bindPopup('Posisi Terkini Ranger');
-                    } else if (latLngs.length > 1 || isCompleted) {
+                    } else if (latLngs.length > 1 || isCompleted()) {
                         currentMarker = L.circleMarker(latest, {
                             radius: 7,
                             color: '#1e293b',
-                            fillColor: isCompleted ? '#0f172a' : '#475569',
+                            fillColor: isCompleted() ? '#0f172a' : '#475569',
                             fillOpacity: 1,
-                        }).addTo(map).bindPopup(isCompleted ? 'Titik Akhir Patroli' : 'Titik Terakhir');
+                        }).addTo(map).bindPopup(isCompleted() ? 'Titik Akhir Patroli' : 'Titik Terakhir');
                     }
                 }
             }
@@ -204,7 +217,6 @@ async function initPatrolTrackingAndMap() {
         }
     }
 
-    // Adjust zoom if bounds exist
     if (allBounds.length > 0) {
         map.fitBounds(L.latLngBounds(allBounds), { padding: [40, 40] });
     }
@@ -213,8 +225,15 @@ async function initPatrolTrackingAndMap() {
         map.invalidateSize();
     }, 250);
 
-    // If patrol is in progress and user is ranger, start tracking GPS
-    if (isRunning && recordTrackUrl && navigator.geolocation) {
+    let watcherStarted = false;
+    let watchId = null;
+
+    const startGpsWatcher = () => {
+        if (watcherStarted || !isRunning() || !recordTrackUrl || !navigator.geolocation) {
+            return;
+        }
+        watcherStarted = true;
+
         let lastSentLat = null;
         let lastSentLon = null;
         let pendingQueue = JSON.parse(localStorage.getItem('pending_patrol_tracks_' + recordTrackUrl) || '[]');
@@ -231,6 +250,7 @@ async function initPatrolTrackingAndMap() {
         const flushPendingQueue = async () => {
             if (pendingQueue.length === 0 || !navigator.onLine) return;
             try {
+                const flushedUuids = pendingQueue.map((item) => item.client_uuid);
                 const response = await fetch(recordTrackUrl, {
                     method: 'POST',
                     headers: {
@@ -243,15 +263,43 @@ async function initPatrolTrackingAndMap() {
                 if (response.ok) {
                     pendingQueue = [];
                     localStorage.removeItem('pending_patrol_tracks_' + recordTrackUrl);
+                    if (window.ForestGuardOffline) {
+                        await window.ForestGuardOffline.markTracksSynced(flushedUuids).catch(() => null);
+                        window.dispatchEvent(new CustomEvent('fg:offline-queue-updated'));
+                    }
                 }
             } catch {
                 // Keep queue for next attempt
             }
         };
 
-        // Try flushing pending queue on startup & online
         window.addEventListener('online', flushPendingQueue);
         flushPendingQueue();
+
+        const bufferTrackOffline = async (trackItem) => {
+            if (isRanger && patrolId && window.ForestGuardOffline) {
+                try {
+                    await window.ForestGuardOffline.bufferTrackPointOffline({
+                        patrolId,
+                        patrolClientUuid,
+                        clientUuid: trackItem.client_uuid,
+                        latitude: trackItem.latitude,
+                        longitude: trackItem.longitude,
+                        recordedAt: trackItem.recorded_at,
+                    });
+                    if (tracksCountDisplay) {
+                        tracksCountDisplay.textContent = String(Number(tracksCountDisplay.textContent || 0) + 1);
+                    }
+                    window.dispatchEvent(new CustomEvent('fg:offline-queue-updated'));
+                    return;
+                } catch {
+                    // Fallback to localStorage below
+                }
+            }
+
+            pendingQueue.push(trackItem);
+            localStorage.setItem('pending_patrol_tracks_' + recordTrackUrl, JSON.stringify(pendingQueue));
+        };
 
         const sendTrackPoint = async (lat, lon, recordedAt) => {
             const trackItem = {
@@ -261,7 +309,6 @@ async function initPatrolTrackingAndMap() {
                 recorded_at: recordedAt || new Date().toISOString(),
             };
 
-            // Update UI Map immediately
             polyline.addLatLng([trackItem.latitude, trackItem.longitude]);
             if (!currentMarker) {
                 currentMarker = L.marker([trackItem.latitude, trackItem.longitude]).addTo(map).bindPopup('Posisi Terkini');
@@ -270,10 +317,8 @@ async function initPatrolTrackingAndMap() {
             }
             map.panTo([trackItem.latitude, trackItem.longitude]);
 
-            // Attempt sending to server
             if (!navigator.onLine) {
-                pendingQueue.push(trackItem);
-                localStorage.setItem('pending_patrol_tracks_' + recordTrackUrl, JSON.stringify(pendingQueue));
+                await bufferTrackOffline(trackItem);
                 updateGpsStatus('GPS disimpan lokal (Offline)', false);
                 return;
             }
@@ -294,28 +339,27 @@ async function initPatrolTrackingAndMap() {
                     if (result.total_distance_km !== null && distanceDisplay) {
                         distanceDisplay.textContent = `${result.total_distance_km} km`;
                     }
+                    if (result.tracks_count !== undefined && tracksCountDisplay) {
+                        tracksCountDisplay.textContent = String(result.tracks_count);
+                    }
                     updateGpsStatus('GPS Aktif & Terhubung', true);
                     flushPendingQueue();
                 } else {
-                    pendingQueue.push(trackItem);
-                    localStorage.setItem('pending_patrol_tracks_' + recordTrackUrl, JSON.stringify(pendingQueue));
+                    await bufferTrackOffline(trackItem);
                     updateGpsStatus('GPS disimpan antrean lokal', false);
                 }
             } catch {
-                pendingQueue.push(trackItem);
-                localStorage.setItem('pending_patrol_tracks_' + recordTrackUrl, JSON.stringify(pendingQueue));
+                await bufferTrackOffline(trackItem);
                 updateGpsStatus('GPS disimpan antrean lokal', false);
             }
         };
 
-        // Start GPS Watcher
         updateGpsStatus('Mencari sinyal GPS...', false);
-        const watchId = navigator.geolocation.watchPosition(
-            position => {
+        watchId = navigator.geolocation.watchPosition(
+            (position) => {
                 rememberDevicePosition(position);
                 const { latitude, longitude, accuracy } = position.coords;
 
-                // Threshold movement to avoid excessive noise (approx > 5 meters)
                 if (lastSentLat === null || Math.abs(latitude - lastSentLat) > 0.00005 || Math.abs(longitude - lastSentLon) > 0.00005) {
                     lastSentLat = latitude;
                     lastSentLon = longitude;
@@ -324,7 +368,7 @@ async function initPatrolTrackingAndMap() {
                     updateGpsStatus(`GPS Aktif (Akurasi: ±${Math.round(accuracy)}m)`, true);
                 }
             },
-            error => {
+            (error) => {
                 let msg = error.message;
                 if (error.code === 1) {
                     msg = 'Akses lokasi/GPS ditolak di browser.';
@@ -340,21 +384,36 @@ async function initPatrolTrackingAndMap() {
                 enableHighAccuracy: true,
                 timeout: 15000,
                 maximumAge: 5000,
-            }
+            },
         );
 
-        // Clear watcher when page is unloaded
         window.addEventListener('beforeunload', () => {
-            navigator.geolocation.clearWatch(watchId);
+            if (watchId !== null) {
+                navigator.geolocation.clearWatch(watchId);
+            }
         });
+    };
+
+    if (isRunning()) {
+        startGpsWatcher();
     }
+
+    window.addEventListener('fg:patrol-status-changed', (event) => {
+        patrolStatus = event?.detail?.status || patrolStatus;
+        if (isRunning()) {
+            startGpsWatcher();
+        } else if (watchId !== null) {
+            navigator.geolocation.clearWatch(watchId);
+            watchId = null;
+            watcherStarted = false;
+        }
+    });
 }
 
 function ensureLeafletLoaded() {
     if (window.L) return Promise.resolve();
 
-    return new Promise(resolve => {
-        // Inject CSS if missing
+    return new Promise((resolve) => {
         if (!document.querySelector('link[href*="leaflet"]')) {
             const link = document.createElement('link');
             link.rel = 'stylesheet';
@@ -362,7 +421,6 @@ function ensureLeafletLoaded() {
             document.head.appendChild(link);
         }
 
-        // Inject JS if missing
         const script = document.createElement('script');
         script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
         script.onload = () => resolve();

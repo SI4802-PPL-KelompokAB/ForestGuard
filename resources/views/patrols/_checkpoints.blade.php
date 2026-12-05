@@ -10,7 +10,14 @@
 </div>
 <ol class="divide-y divide-slate-100">
     @forelse ($patrol->patrolCheckpoints as $planned)
-        <li data-checkpoint-id="{{ $planned->id }}" class="flex flex-wrap items-center gap-3 px-5 py-4">
+        <li data-checkpoint-id="{{ $planned->id }}"
+            data-checkpoint-master-id="{{ $planned->checkpoint_id }}"
+            data-checkpoint-sequence="{{ $planned->sequence }}"
+            data-checkpoint-name="{{ $planned->checkpoint->name }}"
+            data-checkpoint-code="{{ $planned->checkpoint->code }}"
+            data-visit-url="{{ route('ranger.patrols.checkpoints.visit', [$patrol, $planned]) }}"
+            data-visited="{{ $planned->visited_at ? 'true' : 'false' }}"
+            class="flex flex-wrap items-center gap-3 px-5 py-4">
             <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">{{ $planned->sequence }}</span>
             <div class="min-w-0 flex-1 space-y-1">
                 <p class="text-sm font-medium text-slate-800">{{ $planned->checkpoint->name }}</p>

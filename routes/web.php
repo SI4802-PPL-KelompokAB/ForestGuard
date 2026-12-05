@@ -21,6 +21,7 @@ use App\Http\Controllers\EvidenceTestController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Ranger\HomeController as RangerHomeController;
 use App\Http\Controllers\Ranger\IncidentController as RangerIncidentController;
+use App\Http\Controllers\Ranger\OfflineBootstrapController;
 use App\Http\Controllers\Ranger\PatrolController as RangerPatrolController;
 use App\Http\Controllers\Ranger\PatrolFieldRecordController;
 use App\Support\RoleHome;
@@ -33,6 +34,8 @@ Route::get('/', function (RoleHome $roleHome) {
 
     return redirect()->route('login');
 });
+
+Route::view('/offline', 'offline')->name('offline');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'create'])->name('login');
@@ -66,6 +69,7 @@ Route::middleware(['auth', 'active', 'role:citizen'])->prefix('citizen')->name('
 
 Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ranger.')->group(function () {
     Route::get('/', RangerHomeController::class)->name('home');
+    Route::get('/offline/bootstrap', OfflineBootstrapController::class)->name('offline.bootstrap');
     Route::get('/patroli', [RangerPatrolController::class, 'index'])->name('patrols.index');
     Route::get('/patroli/{patrol}', [RangerPatrolController::class, 'show'])->name('patrols.show');
     Route::post('/patroli/{patrol}/mulai', [RangerPatrolController::class, 'start'])->name('patrols.start');

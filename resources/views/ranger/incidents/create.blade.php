@@ -32,15 +32,21 @@
         </div>
     @endif
 
+    <div data-offline-incident-feedback hidden></div>
+    <div data-offline-source-observation hidden class="rounded-xl border border-forest-200 bg-forest-50 px-4 py-3 text-xs font-medium text-forest-900"></div>
+
     <x-card>
         @if ($sourceObservation)
             <p class="mb-4 text-sm text-slate-600">Dari observasi {{ $sourceObservation->category->value }} pada patroli {{ $sourceObservation->patrol->code }}. Periksa rincian, pilih jenis insiden, dan lampirkan foto sebelum mengirim laporan.</p>
         @endif
-        <form method="POST" action="{{ route('ranger.incidents.store') }}" enctype="multipart/form-data" id="incidentForm" class="space-y-6">
+        <form method="POST" action="{{ route('ranger.incidents.store') }}" enctype="multipart/form-data" id="incidentForm" data-offline-incident="true" class="space-y-6">
             @csrf
             <input type="hidden" name="client_uuid" id="client_uuid" value="{{ old('client_uuid', (string) Illuminate\Support\Str::uuid()) }}">
             @if ($sourceObservation || $activePatrol)
                 <input type="hidden" name="patrol_id" value="{{ $sourceObservation?->patrol_id ?? $activePatrol->id }}">
+            @endif
+            @if ($sourceObservation)
+                <input type="hidden" name="source_observation_id" value="{{ $sourceObservation->id }}">
             @endif
 
             {{-- 1. Jenis Insiden --}}
@@ -111,6 +117,15 @@
             </div>
         </form>
     </x-card>
+
+    <div data-offline-incidents-section hidden class="space-y-3 rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
+        <div class="flex items-center justify-between gap-2">
+            <h2 class="text-base font-bold text-slate-900">Laporan Insiden Tersimpan Lokal (Belum Tersinkron)</h2>
+            <span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">Offline</span>
+        </div>
+        <p class="text-xs text-slate-500">Laporan di bawah tersimpan aman di perangkat dan baru terlihat oleh Admin setelah sinkronisasi.</p>
+        <div data-offline-incidents-list class="space-y-3"></div>
+    </div>
 </div>
 
 <script>
@@ -121,6 +136,13 @@
         const photoPreview = document.getElementById('photoPreview');
         const form = document.getElementById('incidentForm');
         const btnSubmit = document.getElementById('btnSubmit');
+
+        const syncNoValidate = () => {
+            form.noValidate = !navigator.onLine;
+        };
+        syncNoValidate();
+        window.addEventListener('online', syncNoValidate);
+        window.addEventListener('offline', syncNoValidate);
 
         const updateCharCount = () => {
             const count = descInput.value.length;
@@ -149,8 +171,10 @@
         });
 
         form.addEventListener('submit', () => {
-            btnSubmit.disabled = true;
-            btnSubmit.innerHTML = 'Mengirim Laporan...';
+            if (navigator.onLine) {
+                btnSubmit.disabled = true;
+                btnSubmit.innerHTML = 'Mengirim Laporan...';
+            }
         });
     });
 </script>
