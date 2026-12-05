@@ -1,3 +1,4 @@
+import './offline';
 import './location-picker';
 import './forest-area-map-picker';
 import './patrol-assignment';

@@ -239,6 +239,8 @@ const initializeLocationPickers = () => {
     });
 };
 
+window.ForestGuardInitLocationPicker = initializePicker;
+
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initializeLocationPickers);
 } else {

@@ -45,12 +45,13 @@
                 @php
                     $isInProgress = $patrol->status === \App\Enums\PatrolStatus::InProgress;
                 @endphp
-                <div class="group flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:border-forest-300 hover:shadow-md">
+                <div data-patrol-card-id="{{ $patrol->id }}" data-patrol-code="{{ $patrol->code }}" class="group flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:border-forest-300 hover:shadow-md">
                     <div class="h-1 w-full rounded-t-2xl {{ $isInProgress ? 'bg-emerald-500' : 'bg-amber-400' }}"></div>
 
                     <div class="flex flex-1 flex-col gap-3 p-5">
                         <div class="flex items-start justify-between gap-2">
                             <p class="font-mono text-xs font-medium text-slate-400">{{ $patrol->code }}</p>
+                            <div class="flex flex-col items-end gap-1" data-patrol-card-badges>
                             @if ($isInProgress)
                                 <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                                     <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"></span>
@@ -62,6 +63,7 @@
                                     Ditugaskan
                                 </span>
                             @endif
+                            </div>
                         </div>
 
                         <h3 class="text-base font-semibold leading-snug text-slate-800">{{ $patrol->forestArea->name }}</h3>

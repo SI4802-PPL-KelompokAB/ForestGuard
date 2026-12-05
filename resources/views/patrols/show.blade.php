@@ -45,17 +45,17 @@
                     </div>
                     {{-- Status Badge --}}
                     @if ($isInProgress)
-                        <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-700">
+                        <span data-patrol-status-badge class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-700">
                             <span class="h-2 w-2 animate-pulse rounded-full bg-emerald-500"></span>
                             <strong>Berlangsung</strong>
                         </span>
                     @elseif ($isCompleted)
-                        <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-500">
+                        <span data-patrol-status-badge class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-sm font-semibold text-slate-500">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
                             <strong>Selesai</strong>
                         </span>
                     @else
-                        <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-700">
+                        <span data-patrol-status-badge class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-700">
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
                             <strong>Ditugaskan</strong>
                         </span>
@@ -190,8 +190,16 @@
         {{-- ===== ACTION CARD (ranger only) ===== --}}
         @if (auth()->user()->isRanger())
             <div data-patrol-execution
+                 data-patrol-id="{{ $patrol->id }}"
+                 data-patrol-uuid="{{ $patrol->client_uuid }}"
+                 data-patrol-code="{{ $patrol->code }}"
+                 data-forest-area-id="{{ $patrol->forest_area_id }}"
+                 data-forest-area-name="{{ $patrol->forestArea?->name }}"
+                 data-started-at="{{ $patrol->started_at?->toISOString() }}"
                  data-status="{{ $patrol->status->value }}"
                  data-state-url="{{ route('ranger.patrols.show', $patrol) }}"
+                 data-start-url="{{ route('ranger.patrols.start', $patrol) }}"
+                 data-finish-url="{{ route('ranger.patrols.finish', $patrol) }}"
                  class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                 <div class="flex items-center gap-2 border-b border-slate-100 px-5 py-4">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-forest-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -200,7 +208,7 @@
                     <h2 class="font-semibold text-slate-800">Tindakan Patroli</h2>
                 </div>
 
-                <div class="p-5">
+                <div class="p-5" data-patrol-action-body>
                     <p data-execution-message role="alert" class="mb-3 text-sm text-red-700"></p>
                     <a data-state-refresh href="{{ route('ranger.patrols.show', $patrol) }}"
                        class="mb-3 inline-flex items-center gap-1.5 text-sm text-forest-700 underline underline-offset-2" hidden>

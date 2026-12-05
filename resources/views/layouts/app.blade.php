@@ -6,6 +6,12 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="theme-color" content="#166534">
     <meta name="mobile-web-app-capable" content="yes">
+    @if (auth()->user()?->isRanger())
+        <link rel="manifest" href="/manifest.webmanifest">
+        <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+        <meta name="fg-user-id" content="{{ auth()->id() }}">
+        <meta name="fg-user-role" content="ranger">
+    @endif
     <title>@yield('title', 'ForestGuard')</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @stack('head')
@@ -42,6 +48,19 @@
                     <div>
                         <p class="text-lg font-semibold">ForestGuard</p>
                         <p class="mt-1 text-sm text-forest-100">{{ $user?->name }}</p>
+                        @if ($user?->isRanger())
+                            <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                                <span data-connectivity-badge data-variant="sidebar" data-state="online"
+                                      class="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-100">
+                                    <span data-connectivity-dot class="inline-block h-2 w-2 rounded-full bg-emerald-400"></span>
+                                    <span data-connectivity-text>Online</span>
+                                </span>
+                                <span data-offline-header-pending hidden
+                                      class="inline-flex items-center rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold text-amber-100">
+                                    0 tertunda
+                                </span>
+                            </div>
+                        @endif
                     </div>
                     <a href="{{ route('notifications.index') }}"
                        dusk="notification-bell"
@@ -78,7 +97,14 @@
                     <p class="text-sm font-semibold text-forest-800">ForestGuard</p>
                     <p class="text-xs text-slate-500">{{ $user?->name }}</p>
                 </div>
-                <div class="flex items-center gap-3">
+                <div class="flex items-center gap-2">
+                    @if ($user?->isRanger())
+                        <span data-connectivity-badge data-variant="mobile" data-state="online"
+                              class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            <span data-connectivity-dot class="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
+                            <span data-connectivity-text>Online</span>
+                        </span>
+                    @endif
                     <a href="{{ route('notifications.index') }}"
                        dusk="notification-bell"
                        aria-label="Notifikasi"

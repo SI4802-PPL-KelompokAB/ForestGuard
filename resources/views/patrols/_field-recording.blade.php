@@ -1,4 +1,9 @@
-<section data-field-recording class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+<section data-field-recording
+         data-patrol-id="{{ $patrol->id }}"
+         data-patrol-uuid="{{ $patrol->client_uuid }}"
+         data-forest-area-id="{{ $patrol->forest_area_id }}"
+         data-observation-store-url="{{ route('ranger.patrols.observations.store', $patrol) }}"
+         class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <h2 class="font-semibold text-slate-800">Observasi lapangan</h2>
     <p data-field-message role="status" aria-live="polite" class="whitespace-pre-line text-sm text-slate-700"></p>
     <div data-observations-list class="space-y-3">
