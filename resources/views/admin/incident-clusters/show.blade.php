@@ -35,11 +35,56 @@
 
     <x-card>
         <h2 class="text-base font-bold text-slate-900">Ringkasan penanganan laporan anggota</h2>
+        <p class="mt-2 text-sm text-slate-700" dusk="cluster-lead">
+            Penanggung jawab cluster: {{ $cluster->leadRanger?->name ?? 'Belum dipilih' }}
+        </p>
         <ul class="mt-3 flex flex-wrap gap-2">
             @foreach ($statusCounts as $status => $count)
                 <li class="rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-700">{{ $status }} · {{ $count }} laporan</li>
             @endforeach
         </ul>
+    </x-card>
+
+    <x-card>
+        <h2 class="text-base font-bold text-slate-900">Kelola cluster</h2>
+        <form id="cluster-correction" method="POST" action="{{ route('admin.incident-clusters.correct', $cluster) }}" class="mt-4 space-y-4">
+            @csrf
+            <input type="hidden" name="revision" value="{{ $revision }}">
+            <div>
+                <label class="block text-sm font-semibold" for="cluster-operation">Tindakan</label>
+                <select id="cluster-operation" name="operation" dusk="cluster-operation" class="mt-1 w-full rounded-lg border-slate-300 sm:w-auto">
+                    <option value="">Pilih tindakan</option>
+                    <option value="merge" @selected(old('operation') === 'merge')>Gabung cluster</option>
+                    <option value="split" @selected(old('operation') === 'split')>Pisah laporan</option>
+                    <option value="move" @selected(old('operation') === 'move')>Pindah laporan</option>
+                </select>
+            </div>
+            <fieldset id="cluster-members-field">
+                <legend class="text-sm font-semibold">Laporan anggota</legend>
+                <div class="mt-2 flex flex-wrap gap-3">
+                    @foreach ($cluster->incidents as $incident)
+                        <label class="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                            <input type="checkbox" name="incident_ids[]" dusk="member-{{ $incident->id }}" value="{{ $incident->id }}"
+                                   @checked(in_array((string) $incident->id, (array) old('incident_ids', []), false))>
+                            {{ $incident->code }}
+                        </label>
+                    @endforeach
+                </div>
+            </fieldset>
+            <fieldset id="cluster-target-field">
+                <label class="block text-sm font-semibold" for="cluster-target">Cluster tujuan</label>
+                <select id="cluster-target" name="target_cluster_id" dusk="cluster-target" class="mt-1 w-full rounded-lg border-slate-300 sm:w-auto">
+                    <option value="">Pilih cluster tujuan</option>
+                    @foreach ($destinations as $destination)
+                        <option value="{{ $destination->id }}" @selected((string) old('target_cluster_id') === (string) $destination->id)>Cluster #{{ $destination->id }}</option>
+                    @endforeach
+                </select>
+            </fieldset>
+            <div class="flex items-center gap-3">
+                <button type="submit" dusk="cluster-save" class="rounded-lg bg-forest-800 px-4 py-2 text-sm font-semibold text-white">Simpan</button>
+                <a class="text-sm font-semibold text-slate-700 hover:underline" href="{{ route('admin.incident-clusters.show', $cluster) }}">Batal</a>
+            </div>
+        </form>
     </x-card>
 
     <x-card class="overflow-hidden p-0">
@@ -78,4 +123,17 @@
         </div>
     </x-card>
 </div>
+<script>
+    (() => {
+        const operation = document.querySelector('#cluster-operation');
+        const members = document.querySelector('#cluster-members-field');
+        const target = document.querySelector('#cluster-target-field');
+        const updateFields = () => {
+            members.hidden = members.disabled = !['split', 'move'].includes(operation.value);
+            target.hidden = target.disabled = !['merge', 'move'].includes(operation.value);
+        };
+        operation.addEventListener('change', updateFields);
+        updateFields();
+    })();
+</script>
 @endsection

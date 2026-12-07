@@ -59,10 +59,10 @@ class DashboardController extends Controller
 
         // Cluster filter — hanya jika tabel sudah ada di DB
         $clustersAda = Schema::hasTable('incident_clusters');
-        $clusters = $clustersAda ? IncidentCluster::orderByDesc('report_count')->get() : collect();
+        $clusters = $clustersAda ? IncidentCluster::query()->availableForReview()->orderByDesc('report_count')->get() : collect();
         $clusterId = $request->integer('cluster_id') ?: null;
         $clusterDipilih = ($clustersAda && $clusterId)
-            ? IncidentCluster::with('incidents:id,latitude,longitude,code,incident_type_id')->find($clusterId)
+            ? IncidentCluster::query()->availableForReview()->with('incidents:id,latitude,longitude,code,incident_type_id')->find($clusterId)
             : null;
 
         // Daftar tahun tersedia (sejak 2024)

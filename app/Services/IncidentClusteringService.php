@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Incident;
 use App\Models\IncidentCluster;
 use App\Support\GeoLocationValidator;
+use Closure;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -23,9 +25,10 @@ class IncidentClusteringService
             throw new InvalidArgumentException('Radius clustering harus lebih besar dari 0 km.');
         }
 
-        return DB::transaction(function () use ($incidentIds, $radiusKm): array {
+        return $this->withRevisionLock(function () use ($incidentIds, $radiusKm): array {
             $incidents = Incident::query()
                 ->when($incidentIds !== [], fn ($query) => $query->whereIn('id', $incidentIds))
+                ->where('cluster_manually_managed', false)
                 ->whereNotNull('latitude')
                 ->whereNotNull('longitude')
                 ->orderBy('id')
@@ -33,6 +36,10 @@ class IncidentClusteringService
                 ->get()
                 ->filter(fn (Incident $incident): bool => $this->hasValidCoordinates($incident))
                 ->values();
+
+            if ($incidents->isEmpty()) {
+                return [];
+            }
 
             $this->removeExistingMemberships($incidents->modelKeys());
 
@@ -42,8 +49,51 @@ class IncidentClusteringService
                 $clusters[] = $this->storeCluster($group, $radiusKm);
             }
 
+            $this->advanceRevision();
+
             return $clusters;
         });
+    }
+
+    public function revision(): int
+    {
+        return (int) DB::table('incident_cluster_state')->where('id', 1)->value('revision');
+    }
+
+    /**
+     * Serialize automatic and manual regrouping before either reads membership.
+     *
+     * @template TResult
+     *
+     * @param  Closure(int): TResult  $operation
+     * @return TResult
+     */
+    public function withRevisionLock(Closure $operation): mixed
+    {
+        return DB::transaction(function () use ($operation): mixed {
+            DB::table('incident_cluster_state')->insertOrIgnore(['id' => 1]);
+            DB::table('incident_cluster_state')->where('id', 1)->increment('revision', 0);
+
+            return $operation($this->revision());
+        }, attempts: 3);
+    }
+
+    public function advanceRevision(): void
+    {
+        DB::table('incident_cluster_state')->where('id', 1)->increment('revision');
+    }
+
+    public function refreshCluster(IncidentCluster $cluster): void
+    {
+        $members = $cluster->incidents()->get()->all();
+        $centroid = $members === [] ? null : $this->centroid($members);
+
+        $cluster->update([
+            'centroid_latitude' => $centroid['latitude'] ?? null,
+            'centroid_longitude' => $centroid['longitude'] ?? null,
+            'report_count' => count($members),
+            'status' => $members === [] ? 'inactive' : 'processed',
+        ]);
     }
 
     public function distanceKm(float $latitudeFrom, float $longitudeFrom, float $latitudeTo, float $longitudeTo): float
@@ -79,7 +129,7 @@ class IncidentClusteringService
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, Incident>  $incidents
+     * @param  Collection<int, Incident>  $incidents
      * @return list<list<Incident>>
      */
     private function buildGroups($incidents, float $radiusKm): array
