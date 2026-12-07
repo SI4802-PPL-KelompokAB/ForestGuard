@@ -10,6 +10,7 @@ use App\Models\Incident;
 use App\Models\RiskLevel;
 use App\Models\StatusHistory;
 use App\Models\User;
+use App\Notifications\WorkflowNotification;
 use Database\Seeders\CaseStatusSeeder;
 use Database\Seeders\IncidentTypeSeeder;
 use Database\Seeders\RiskLevelSeeder;
@@ -18,9 +19,11 @@ use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -35,8 +38,10 @@ class Pbi13IncidentVerificationTest extends TestCase
         $this->seed([RoleSeeder::class, CaseStatusSeeder::class, IncidentTypeSeeder::class, RiskLevelSeeder::class]);
     }
 
+    /** FG-13 / TC-PBI13-01a, TC-PBI13-01b, TC-PBI13-01d — Antrean dan akses bukti tanpa mutasi. */
     public function test_queue_shows_pending_reports_and_admin_can_review_private_evidence_without_starting(): void
     {
+        $this->freezeSecond();
         $reported = $this->report('Reported', User::factory()->citizen()->create());
         $pending = $this->report('Under Verification', User::factory()->ranger()->create());
         $verified = $this->report('Verified');
@@ -63,9 +68,13 @@ class Pbi13IncidentVerificationTest extends TestCase
 
         $this->get(route('admin.incidents.show', $reported))
             ->assertOk()->assertSee('Dugaan')->assertSee($reported->description)
+            ->assertSee('dusk="suspected-status"', false)
+            ->assertSee($reported->occurred_at->format('d M Y, H:i'))
             ->assertSee((string) $reported->latitude)->assertSee(route('evidence.show', $evidence));
-        $this->get(route('admin.incidents.show', $pending))->assertOk()->assertSee('Dugaan');
+        $this->get(route('admin.incidents.show', $pending))->assertOk()->assertSee('dusk="suspected-status"', false);
         $signedUrl = $this->get(route('evidence.show', $evidence))->assertRedirect()->headers->get('Location');
+        parse_str((string) parse_url($signedUrl, PHP_URL_QUERY), $signedQuery);
+        $this->assertSame((string) now()->addMinutes(5)->timestamp, $signedQuery['expires']);
         $this->get($signedUrl)->assertOk()->assertStreamedContent('test image');
 
         $evidence->update(['file_path' => 'evidences/incidents/historical.png']);
@@ -81,9 +90,25 @@ class Pbi13IncidentVerificationTest extends TestCase
         $this->actingAs($admin)->get(route('evidence.show', $evidence))->assertOk()->assertStreamedContent('historical image');
 
         $this->assertSame('Reported', $reported->fresh()->caseStatus->name);
+        $this->assertSame('Under Verification', $pending->fresh()->caseStatus->name);
         $this->assertDatabaseCount('status_histories', 0);
     }
 
+    /** FG-13 / TC-PBI13-01c — Filter menampilkan pesan saat antrean kosong. */
+    public function test_verification_queue_shows_an_empty_state_when_reports_are_final(): void
+    {
+        $verified = $this->report('Verified');
+        $rejected = $this->report('Rejected');
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('admin.incidents.index', ['status' => 'needs-verification']))
+            ->assertOk()
+            ->assertSee('Tidak ada laporan yang perlu diverifikasi.')
+            ->assertDontSee($verified->code)
+            ->assertDontSee($rejected->code);
+    }
+
+    /** FG-13 / TC-PBI13-04a–04c — Validasi risiko, snapshot, dan kondisi tanpa risiko aktif. */
     public function test_risk_must_be_active_and_match_the_options_shown_to_the_admin(): void
     {
         $incident = $this->report('Under Verification');
@@ -93,16 +118,23 @@ class Pbi13IncidentVerificationTest extends TestCase
 
         $detail = $this->get(route('admin.incidents.show', $incident))->assertOk()->assertDontSee($inactive->name);
         $snapshot = $detail->viewData('riskSnapshot');
-        $originalName = $active->name;
-        $active->update(['name' => 'Nama risiko terbaru']);
 
-        foreach ([[], ['risk_level_id' => 9999], ['risk_level_id' => $inactive->id], ['risk_level_id' => $active->id], [
-            'risk_level_id' => $active->id,
-            'risk_snapshot' => $snapshot,
-        ]] as $payload) {
+        foreach ([
+            ['risk_snapshot' => $snapshot],
+            ['risk_level_id' => 9999, 'risk_snapshot' => $snapshot],
+            ['risk_level_id' => $inactive->id, 'risk_snapshot' => $snapshot],
+            ['risk_level_id' => $active->id],
+            ['risk_level_id' => $active->id, 'risk_snapshot' => 'snapshot-tidak-valid'],
+        ] as $payload) {
             $this->postJson(route('admin.incidents.update-status', $incident), ['to_status' => 'Verified', ...$payload])
                 ->assertUnprocessable()->assertJsonValidationErrors('risk_level_id');
         }
+
+        $originalName = $active->name;
+        $active->update(['name' => 'Nama risiko terbaru']);
+        $this->postJson(route('admin.incidents.update-status', $incident), [
+            'to_status' => 'Verified', 'risk_level_id' => $active->id, 'risk_snapshot' => $snapshot,
+        ])->assertUnprocessable()->assertJsonValidationErrors('risk_level_id');
 
         $active->update(['name' => $originalName]);
         $this->postJson(route('admin.incidents.update-status', $incident), [
@@ -120,8 +152,10 @@ class Pbi13IncidentVerificationTest extends TestCase
         $this->assertDatabaseCount('notifications', 0);
     }
 
+    /** FG-13 / TC-PBI13-02, TC-PBI13-03, TC-PBI13-06a, TC-PBI13-06b — Transisi, riwayat, dan konflik. */
     public function test_first_decision_wins_and_only_the_selected_incident_changes(): void
     {
+        $this->freezeSecond();
         $reporter = User::factory()->citizen()->create();
         $incident = $this->report('Reported', $reporter);
         $other = Incident::factory()->create([
@@ -133,27 +167,38 @@ class Pbi13IncidentVerificationTest extends TestCase
         $otherAdmin = User::factory()->admin()->create();
         $risk = RiskLevel::active()->firstOrFail();
         $statusRoute = route('admin.incidents.update-status', $incident);
+        $note = 'Lokasi sesuai bukti.';
 
-        foreach ([User::factory()->ranger()->create(), $reporter] as $unauthorized) {
-            $this->actingAs($unauthorized)->postJson($statusRoute, ['to_status' => 'Under Verification'])->assertForbidden();
-        }
         $this->actingAs($admin)->postJson($statusRoute, ['to_status' => 'Verified', 'risk_level_id' => $risk->id])
             ->assertConflict();
+        $this->postJson($statusRoute, ['to_status' => 'Rejected', 'reject_reason' => 'Lokasi tidak sesuai.'])
+            ->assertConflict();
+        $this->assertSame('Reported', $incident->fresh()->caseStatus->name);
         $this->assertDatabaseCount('status_histories', 0);
+        $this->assertDatabaseCount('notifications', 0);
 
         $this->post($statusRoute, ['to_status' => 'Under Verification'])->assertSessionHasNoErrors();
         $start = $incident->statusHistories()->sole();
         $this->assertSame('Reported', $start->fromStatus->name);
         $this->assertSame('Under Verification', $start->toStatus->name);
         $this->assertSame($admin->id, $start->changed_by);
-        $this->assertNotNull($start->changed_at);
+        $this->assertSame(now()->toDateTimeString(), $start->changed_at->toDateTimeString());
         $this->assertDatabaseCount('notifications', 0);
+        $this->get(route('admin.incidents.index', ['status' => 'needs-verification']))
+            ->assertOk()->assertSee($incident->code);
 
         $detail = $this->get(route('admin.incidents.show', $incident));
+        $this->postJson($statusRoute, [
+            'to_status' => 'Verified',
+            'risk_level_id' => $risk->id,
+            'risk_snapshot' => $detail->viewData('riskSnapshot'),
+            'note' => str_repeat('a', 1001),
+        ])->assertUnprocessable()->assertJsonValidationErrors('note');
         $this->post($statusRoute, [
             'to_status' => 'Verified',
             'risk_level_id' => $risk->id,
             'risk_snapshot' => $detail->viewData('riskSnapshot'),
+            'note' => $note,
         ])->assertSessionHasNoErrors();
 
         $this->actingAs($otherAdmin)->post($statusRoute, [
@@ -167,7 +212,9 @@ class Pbi13IncidentVerificationTest extends TestCase
         $this->assertNull($incident->reject_reason);
         $this->assertSame($otherBefore, $other->fresh()->getAttributes());
         $this->assertDatabaseCount('status_histories', 2);
-        $this->assertSame($admin->id, $incident->statusHistories()->where('from_status_id', $start->to_status_id)->sole()->changed_by);
+        $decision = $incident->statusHistories()->where('from_status_id', $start->to_status_id)->sole();
+        $this->assertSame($admin->id, $decision->changed_by);
+        $this->assertSame($note, $decision->note);
         $notification = AppNotification::sole();
         $this->assertSame($reporter->id, $notification->user_id);
         $this->assertSame([
@@ -179,6 +226,7 @@ class Pbi13IncidentVerificationTest extends TestCase
         ], $notification->data);
     }
 
+    /** FG-13 / TC-PBI13-05b, TC-PBI13-05c — Validasi server dan tampilan markup sebagai teks. */
     public function test_rejection_reason_is_required_trimmed_and_visible_to_the_reporter_as_text(): void
     {
         $citizen = User::factory()->citizen()->create();
@@ -186,11 +234,12 @@ class Pbi13IncidentVerificationTest extends TestCase
         $statusRoute = route('admin.incidents.update-status', $incident);
         $this->actingAs(User::factory()->admin()->create());
 
-        foreach (['', '   ', str_repeat('x', 1001)] as $reason) {
+        foreach (['', '   ', str_repeat('x', 9), str_repeat('x', 1001)] as $reason) {
             $this->postJson($statusRoute, ['to_status' => 'Rejected', 'reject_reason' => $reason])
                 ->assertUnprocessable()->assertJsonValidationErrors('reject_reason');
         }
         $this->assertDatabaseCount('status_histories', 0);
+        $this->assertDatabaseCount('notifications', 0);
         $this->assertSame('Under Verification', $incident->fresh()->caseStatus->name);
 
         $reason = '<b>Bukti tidak sesuai.</b>';
@@ -206,6 +255,57 @@ class Pbi13IncidentVerificationTest extends TestCase
         $this->actingAs(User::factory()->ranger()->create())->get($detail)->assertForbidden();
     }
 
+    /** FG-13 / TC-PBI13-05a, TC-PBI13-05c — Batas valid setelah trim untuk Citizen dan Ranger. */
+    #[TestWith(['citizen', 10, 1])]
+    #[TestWith(['ranger', 1000, 0])]
+    public function test_reporters_can_read_rejection_reasons_at_the_length_boundaries(
+        string $role,
+        int $length,
+        int $expectedNotificationCount,
+    ): void {
+        $reporter = User::factory()->{$role}()->create();
+        $incident = $this->report('Under Verification', $reporter);
+        $reason = str_repeat('a', $length);
+
+        $this->actingAs(User::factory()->admin()->create())
+            ->post(route('admin.incidents.update-status', $incident), [
+                'to_status' => 'Rejected',
+                'reject_reason' => '  '.$reason.'  ',
+            ])->assertRedirect(route('admin.incidents.show', $incident))->assertSessionHasNoErrors();
+
+        $this->assertSame('Rejected', $incident->fresh()->caseStatus->name);
+        $this->assertSame($reason, $incident->fresh()->reject_reason);
+        $this->assertSame($reason, $incident->statusHistories()->sole()->note);
+        $this->assertDatabaseCount('notifications', $expectedNotificationCount);
+        $this->get(route('admin.incidents.index', ['status' => 'needs-verification']))
+            ->assertOk()->assertDontSee($incident->code);
+        $this->actingAs($reporter)->get(route($role.'.incidents.show', $incident))
+            ->assertOk()->assertSee('Ditolak')->assertSee($reason);
+    }
+
+    /** FG-13 / TC-PBI13-07a — Notifikasi Citizen ikut tersimpan saat transaksi luar berhasil. */
+    public function test_committing_the_outer_transaction_persists_the_citizen_notification_once(): void
+    {
+        $incident = $this->report('Under Verification');
+        $admin = User::factory()->admin()->create();
+        $risk = RiskLevel::active()->firstOrFail();
+
+        DB::transaction(function () use ($admin, $incident, $risk): void {
+            app(TransitionIncidentStatus::class)->handle($admin, $incident, 'Verified', ['risk_level_id' => $risk->id]);
+
+            $this->assertDatabaseCount('notifications', 1);
+        });
+
+        $notification = AppNotification::sole();
+        $this->assertSame($incident->reporter_id, $notification->user_id);
+        $this->assertSame(WorkflowNotification::class, $notification->type);
+        $this->assertSame('incident.verification_decided', $notification->data['event']);
+        $this->assertSame($incident->id, $notification->data['incident_id']);
+        $this->assertSame($incident->code, $notification->data['code']);
+        $this->assertSame('Verified', $notification->data['status']);
+    }
+
+    /** FG-13 / TC-PBI13-07b — Kegagalan riwayat dan rollback transaksi luar. */
     public function test_history_failure_and_outer_rollback_do_not_leave_decisions_or_notifications(): void
     {
         $admin = User::factory()->admin()->create();
@@ -243,6 +343,66 @@ class Pbi13IncidentVerificationTest extends TestCase
         $this->assertDatabaseCount('notifications', 0);
     }
 
+    /** FG-13 / TC-PBI13-07c — Perilaku saat ini saat gagal mencatat notifikasi di dalam transaksi. */
+    public function test_notification_write_failure_is_reported_and_rolls_back_the_decision(): void
+    {
+        $incident = $this->report('Under Verification');
+        $statusRoute = route('admin.incidents.update-status', $incident);
+        $error = new RuntimeException('Notifikasi hasil gagal disimpan.');
+        Exceptions::fake();
+        Event::listen('eloquent.creating: '.AppNotification::class, function () use ($error): never {
+            throw $error;
+        });
+
+        $this->actingAs(User::factory()->admin()->create())->post($statusRoute, [
+            'to_status' => 'Rejected',
+            'reject_reason' => 'Lokasi tidak sesuai.',
+        ])->assertInternalServerError();
+
+        Exceptions::assertReported(fn (RuntimeException $reported): bool => $reported === $error);
+        $this->assertSame('Under Verification', $incident->fresh()->caseStatus->name);
+        $this->assertNull($incident->fresh()->reject_reason);
+        $this->assertDatabaseCount('status_histories', 0);
+        $this->assertDatabaseCount('notifications', 0);
+    }
+
+    /** FG-13 / TC-PBI13-08a — Guest, akun nonaktif, dan peran non-Admin ditolak. */
+    public function test_admin_decisions_require_an_active_admin_session(): void
+    {
+        $incident = $this->report('Reported');
+        $route = route('admin.incidents.update-status', $incident);
+        $payload = ['to_status' => 'Under Verification'];
+
+        $this->post($route, $payload)->assertRedirect(route('login'));
+        $this->postJson($route, $payload)->assertUnauthorized();
+        $this->actingAs(User::factory()->admin()->inactive()->create())
+            ->post($route, $payload)->assertRedirect(route('login'))->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        foreach ([User::factory()->ranger()->create(), User::factory()->citizen()->create()] as $user) {
+            $this->actingAs($user)->postJson($route, $payload)->assertForbidden();
+        }
+        $this->assertSame('Reported', $incident->fresh()->caseStatus->name);
+        $this->assertDatabaseCount('status_histories', 0);
+        $this->assertDatabaseCount('notifications', 0);
+    }
+
+    /** FG-13 / TC-PBI13-08b — Alasan laporan Rejected terlindungi dari pelapor lain. */
+    public function test_other_reporters_cannot_read_rejected_incidents(): void
+    {
+        $reason = 'Alasan penolakan laporan privat.';
+        $citizenReport = $this->report('Rejected');
+        $rangerReport = $this->report('Rejected', User::factory()->ranger()->create());
+        $citizenReport->update(['reject_reason' => $reason]);
+        $rangerReport->update(['reject_reason' => $reason]);
+
+        $this->actingAs(User::factory()->citizen()->create())
+            ->get(route('citizen.incidents.show', $citizenReport))->assertForbidden()->assertDontSee($reason);
+        $this->actingAs(User::factory()->ranger()->create())
+            ->get(route('ranger.incidents.show', $rangerReport))->assertNotFound()->assertDontSee($reason);
+    }
+
+    /** FG-13 / TC-PBI13-06c — Dua Admin bersaing memutuskan kasus pada PostgreSQL. */
     public function test_parallel_admin_decisions_on_postgresql_produce_one_history_and_notification(): void
     {
         if (DB::getDriverName() !== 'pgsql') {
