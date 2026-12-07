@@ -98,6 +98,8 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
     Route::get('/laporan', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/laporan/pdf', [ReportController::class, 'export'])->name('reports.pdf');
     Route::get('/pengelompokan-insiden', [IncidentClusterController::class, 'index'])->name('incident-clusters.index');
+    Route::get('/pengelompokan-insiden/{cluster}', [IncidentClusterController::class, 'show'])
+        ->whereNumber('cluster')->name('incident-clusters.show');
     Route::post('/pengelompokan-insiden/proses', [IncidentClusterController::class, 'process'])->name('incident-clusters.process');
     Route::get('/patroli', [AdminPatrolController::class, 'index'])->name('patrols.index');
     Route::post('/patroli', [AdminPatrolController::class, 'store'])->name('patrols.store');

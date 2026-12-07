@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -34,5 +35,10 @@ class IncidentCluster extends Model
     public function incidents(): BelongsToMany
     {
         return $this->belongsToMany(Incident::class, 'incident_cluster_incident');
+    }
+
+    public function scopeAvailableForReview(Builder $query): Builder
+    {
+        return $query->where('status', 'processed')->whereHas('incidents');
     }
 }
