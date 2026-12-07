@@ -7,6 +7,7 @@
     <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
             <h1 class="text-2xl font-bold text-forest-950">Pengelompokan Insiden</h1>
+            <a class="text-sm font-semibold text-forest-800 hover:underline" href="{{ route('admin.incident-clusters.history') }}">Riwayat koreksi cluster</a>
             <p class="text-sm text-slate-600">Kelompok laporan berdasarkan jarak koordinat menggunakan Haversine.</p>
         </div>
         <form method="POST" action="{{ route('admin.incident-clusters.process') }}">
