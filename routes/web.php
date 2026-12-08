@@ -24,6 +24,7 @@ use App\Http\Controllers\Ranger\IncidentController as RangerIncidentController;
 use App\Http\Controllers\Ranger\OfflineBootstrapController;
 use App\Http\Controllers\Ranger\PatrolController as RangerPatrolController;
 use App\Http\Controllers\Ranger\PatrolFieldRecordController;
+use App\Http\Controllers\SyncRecordController;
 use App\Support\RoleHome;
 use Illuminate\Support\Facades\Route;
 
@@ -47,6 +48,14 @@ Route::middleware('guest')->group(function () {
 Route::post('/logout', LogoutController::class)
     ->middleware('auth')
     ->name('logout');
+
+Route::middleware(['auth', 'active', 'role:citizen|ranger'])->prefix('sync')->name('sync.')->group(function () {
+    Route::get('/', [SyncRecordController::class, 'index'])->name('index');
+    Route::get('/{syncRecord}', [SyncRecordController::class, 'show'])->name('show');
+    Route::post('/', [SyncRecordController::class, 'store'])->name('store');
+    Route::post('/process', [SyncRecordController::class, 'process'])->name('process');
+    Route::post('/{syncRecord}/retry', [SyncRecordController::class, 'retry'])->name('retry');
+});
 
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/bukti/{evidence}', EvidenceController::class)->name('evidence.show');
