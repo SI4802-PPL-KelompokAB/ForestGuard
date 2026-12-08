@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Actions\Ranger\RecordPatrolCheckpoint;
+use App\Actions\Ranger\RecordPatrolTrack;
+use App\Actions\Ranger\TransitionPatrol;
 use App\Enums\PatrolStatus;
 use App\Enums\SyncRecordStatus;
 use App\Models\CaseStatus;
@@ -57,7 +60,10 @@ class SyncRecordProcessor
             'incident' => $this->persistIncident($record),
             'observation' => $this->persistObservation($record),
             'patrol' => $this->persistPatrol($record),
+            'patrol_start' => $this->persistPatrolStart($record),
+            'patrol_finish' => $this->persistPatrolFinish($record),
             'patrol_checkpoint' => $this->persistPatrolCheckpoint($record),
+            'patrol_track' => $this->persistPatrolTrack($record),
             'evidence' => $this->persistEvidence($record),
             default => throw ValidationException::withMessages([
                 'entity_type' => 'Jenis data sinkronisasi tidak didukung.',
@@ -150,9 +156,33 @@ class SyncRecordProcessor
         ]);
     }
 
+    private function persistPatrolStart(SyncRecord $record): Patrol
+    {
+        $payload = $this->payload($record, ['patrol_id']);
+        $patrol = $record->user->patrols()->findOrFail($payload['patrol_id']);
+
+        if ($patrol->status === PatrolStatus::InProgress) {
+            return $patrol;
+        }
+
+        return app(TransitionPatrol::class)->handle($record->user, $patrol->id, PatrolStatus::InProgress);
+    }
+
+    private function persistPatrolFinish(SyncRecord $record): Patrol
+    {
+        $payload = $this->payload($record, ['patrol_id']);
+        $patrol = $record->user->patrols()->findOrFail($payload['patrol_id']);
+
+        if ($patrol->status === PatrolStatus::Completed) {
+            return $patrol;
+        }
+
+        return app(TransitionPatrol::class)->handle($record->user, $patrol->id, PatrolStatus::Completed);
+    }
+
     private function persistPatrolCheckpoint(SyncRecord $record): PatrolCheckpoint
     {
-        $payload = $this->payload($record, ['patrol_id', 'checkpoint_id', 'sequence']);
+        $payload = $this->payload($record, ['patrol_id', 'planned_checkpoint_id', 'latitude', 'longitude']);
         $patrol = Patrol::query()->whereKey($payload['patrol_id'])->where('ranger_id', $record->user_id)->firstOrFail();
         $existing = PatrolCheckpoint::query()->where('client_uuid', $record->client_uuid)->first();
 
@@ -162,14 +192,32 @@ class SyncRecordProcessor
             return $existing;
         }
 
-        return $patrol->patrolCheckpoints()->create([
+        $checkpoint = app(RecordPatrolCheckpoint::class)->handle(
+            $record->user,
+            $patrol->id,
+            (int) $payload['planned_checkpoint_id'],
+            [
+                'latitude' => $payload['latitude'],
+                'longitude' => $payload['longitude'],
+            ],
+        );
+
+        $checkpoint->forceFill(['client_uuid' => $record->client_uuid])->save();
+
+        return $checkpoint;
+    }
+
+    private function persistPatrolTrack(SyncRecord $record): Model
+    {
+        $payload = $this->payload($record, ['patrol_id', 'latitude', 'longitude']);
+        $tracks = app(RecordPatrolTrack::class)->handle($record->user, (int) $payload['patrol_id'], [[
             'client_uuid' => $record->client_uuid,
-            'checkpoint_id' => $payload['checkpoint_id'],
-            'sequence' => $payload['sequence'],
-            'visited_at' => $payload['visited_at'] ?? null,
-            'latitude' => $payload['latitude'] ?? null,
-            'longitude' => $payload['longitude'] ?? null,
-        ]);
+            'latitude' => $payload['latitude'],
+            'longitude' => $payload['longitude'],
+            'recorded_at' => $payload['recorded_at'] ?? null,
+        ]]);
+
+        return $tracks->firstOrFail();
     }
 
     private function persistEvidence(SyncRecord $record): Evidence
