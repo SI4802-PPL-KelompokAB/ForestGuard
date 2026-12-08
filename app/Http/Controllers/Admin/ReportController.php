@@ -9,6 +9,7 @@ use App\Models\ForestArea;
 use App\Models\Incident;
 use App\Models\IncidentType;
 use App\Support\Reports\IncidentReportPdf;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Response;
 use Illuminate\View\View;
 
@@ -29,7 +30,7 @@ class ReportController extends Controller
     {
         $incidents = $this->filteredIncidents($request)->get();
         $filters = $this->filterLabels($request->validated());
-        $filename = 'laporan-insiden-'.now()->format('Ymd-His').'.pdf';
+        $filename = 'laporan-insiden-'.now()->format('Ymd-H.i').'.pdf';
 
         return response($pdf->make($incidents, $filters), 200, [
             'Content-Type' => 'application/pdf',
@@ -39,7 +40,7 @@ class ReportController extends Controller
     }
 
     /**
-     * @param array<string, mixed> $filters
+     * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
     private function filterLabels(array $filters): array
@@ -55,7 +56,7 @@ class ReportController extends Controller
         return $filters;
     }
 
-    private function filteredIncidents(IncidentReportFilterRequest $request): \Illuminate\Database\Eloquent\Builder
+    private function filteredIncidents(IncidentReportFilterRequest $request): Builder
     {
         $filters = $request->validated();
         $query = Incident::query()

@@ -8,6 +8,7 @@ use Illuminate\Support\Collection;
 class IncidentReportPdf
 {
     private const PAGE_WIDTH = 842;
+
     private const PAGE_HEIGHT = 595;
 
     /** @param Collection<int, Incident> $incidents */
@@ -20,6 +21,7 @@ class IncidentReportPdf
             $incident->forestArea?->name ?? '-',
             $incident->reporter?->name ?? 'Anonim',
             $incident->caseStatus?->name ?? '-',
+            $incident->description ?? '-',
         ])->all();
 
         $pages = $this->paginateRows($rows);
@@ -39,8 +41,8 @@ class IncidentReportPdf
             $contentObjectId = $nextObjectId++;
             $pageReferences[] = $pageObjectId.' 0 R';
             $content = $this->pageContent($pageRows, $filters, $reportCount);
-            $objects[$contentObjectId] = '<< /Length '.strlen($content)." >>\nstream\n".$content."endstream";
-            $objects[$pageObjectId] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '.self::PAGE_WIDTH.' '.self::PAGE_HEIGHT.'] /Resources << /Font << /F1 '.$fontObjectId." 0 R >> >> /Contents ".$contentObjectId." 0 R >>";
+            $objects[$contentObjectId] = '<< /Length '.strlen($content)." >>\nstream\n".$content.'endstream';
+            $objects[$pageObjectId] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '.self::PAGE_WIDTH.' '.self::PAGE_HEIGHT.'] /Resources << /Font << /F1 '.$fontObjectId.' 0 R >> >> /Contents '.$contentObjectId.' 0 R >>';
         }
 
         $objects[2] = '<< /Type /Pages /Kids ['.implode(' ', $pageReferences).'] /Count '.count($pageReferences).' >>';
@@ -77,7 +79,7 @@ class IncidentReportPdf
         $content .= $this->text('Jumlah laporan: '.$reportCount, 50, 478, 10, [0.15, 0.18, 0.17]);
         $content .= $this->text('Filter: '.$this->filterSummary($filters), 260, 478, 8, [0.28, 0.32, 0.3]);
 
-        $columns = [['Kode', 85], ['Tanggal', 95], ['Jenis Insiden', 150], ['Kawasan Hutan', 180], ['Pelapor', 130], ['Status', 110]];
+        $columns = [['Kode', 90], ['Tanggal', 80], ['Jenis Insiden', 110], ['Kawasan Hutan', 120], ['Pelapor', 80], ['Status', 80], ['Deskripsi', 210]];
         $tableTop = 448;
         $headerHeight = 28;
         $x = 36;
@@ -120,7 +122,7 @@ class IncidentReportPdf
     }
 
     /**
-     * @param array<int, array<int, string>> $rows
+     * @param  array<int, array<int, string>>  $rows
      * @return array<int, array<int, array<int, string>>>
      */
     private function paginateRows(array $rows): array
@@ -173,7 +175,7 @@ class IncidentReportPdf
     /** @return array<int, string> */
     private function wrapCell(string $value, int $columnIndex): array
     {
-        $limits = [15, 17, 26, 31, 22, 18];
+        $limits = [15, 14, 18, 20, 13, 14, 34];
         $wrapped = wordwrap($value, $limits[$columnIndex] ?? 20, "\n", true);
 
         return explode("\n", $wrapped);
@@ -188,6 +190,7 @@ class IncidentReportPdf
             $filters['incident_type_label'] ?? null,
             $filters['forest_area_label'] ?? null,
         ], fn (mixed $value): bool => $value !== null && $value !== '');
+
         return $values === [] ? 'Semua data' : implode(' | ', $values);
     }
 
@@ -212,6 +215,7 @@ class IncidentReportPdf
         if ($encoded === false) {
             $encoded = $text;
         }
+
         return str_replace(['\\', '(', ')'], ['\\\\', '\\(', '\\)'], $encoded);
     }
 }
