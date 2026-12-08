@@ -102,6 +102,51 @@ class Pbi27IncidentClusteringTest extends TestCase
         });
     }
 
+    public function test_admin_can_view_cluster_table_and_non_admin_is_forbidden(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $ranger = User::factory()->ranger()->create();
+
+        $this->actingAs($admin)
+            ->get(route('admin.incident-clusters.index'))
+            ->assertOk()
+            ->assertSee('Pengelompokan Insiden')
+            ->assertSee('Proses clustering')
+            ->assertSee('Peta hasil clustering');
+
+        $this->actingAs($ranger)
+            ->get(route('admin.incident-clusters.index'))
+            ->assertForbidden();
+    }
+
+    public function test_admin_can_dispatch_clustering_from_the_page(): void
+    {
+        Queue::fake();
+        $admin = User::factory()->admin()->create();
+
+        $this->actingAs($admin)
+            ->post(route('admin.incident-clusters.process'))
+            ->assertRedirect(route('admin.incident-clusters.index'))
+            ->assertSessionHas('status');
+
+        Queue::assertPushed(ClusterIncidentsJob::class);
+    }
+
+    public function test_clustering_does_not_modify_source_incidents_and_count_matches_memberships(): void
+    {
+        $one = $this->createIncident('CLUSTER-SOURCE-01', -6.9000, 107.6000);
+        $two = $this->createIncident('CLUSTER-SOURCE-02', -6.9010, 107.6000);
+        $before = [$one->fresh()->getAttributes(), $two->fresh()->getAttributes()];
+
+        app(IncidentClusteringService::class)->cluster([], 1.0);
+
+        $cluster = IncidentCluster::query()->firstOrFail();
+        $this->assertSame(2, $cluster->incidents()->count());
+        $this->assertSame(2, $cluster->report_count);
+        $this->assertSame($before[0], $one->fresh()->getAttributes());
+        $this->assertSame($before[1], $two->fresh()->getAttributes());
+    }
+
     private function createIncident(string $code, float $latitude, float $longitude): Incident
     {
         return Incident::factory()

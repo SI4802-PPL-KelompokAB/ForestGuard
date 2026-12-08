@@ -1,0 +1,212 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\PatrolStatus;
+use App\Enums\SyncRecordStatus;
+use App\Models\CaseStatus;
+use App\Models\Evidence;
+use App\Models\Incident;
+use App\Models\Observation;
+use App\Models\Patrol;
+use App\Models\PatrolCheckpoint;
+use App\Models\SyncRecord;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+class SyncRecordProcessor
+{
+    public function process(SyncRecord $record): SyncRecord
+    {
+        if ($record->status === SyncRecordStatus::Synced) {
+            return $record;
+        }
+
+        $record->forceFill([
+            'status' => SyncRecordStatus::Pending,
+            'attempts' => $record->attempts + 1,
+            'last_attempt_at' => now(),
+            'error_message' => null,
+        ])->save();
+
+        try {
+            $entity = DB::transaction(fn (): Model => $this->persistEntity($record));
+
+            $record->forceFill([
+                'entity_id' => $entity->getKey(),
+                'status' => SyncRecordStatus::Synced,
+                'synced_at' => now(),
+                'error_message' => null,
+            ])->save();
+        } catch (Throwable $exception) {
+            $record->forceFill([
+                'status' => SyncRecordStatus::Failed,
+                'error_message' => Str::limit($exception->getMessage(), 2000, ''),
+            ])->save();
+        }
+
+        return $record->fresh();
+    }
+
+    private function persistEntity(SyncRecord $record): Model
+    {
+        return match ($record->entity_type) {
+            'incident' => $this->persistIncident($record),
+            'observation' => $this->persistObservation($record),
+            'patrol' => $this->persistPatrol($record),
+            'patrol_checkpoint' => $this->persistPatrolCheckpoint($record),
+            'evidence' => $this->persistEvidence($record),
+            default => throw ValidationException::withMessages([
+                'entity_type' => 'Jenis data sinkronisasi tidak didukung.',
+            ]),
+        };
+    }
+
+    private function persistIncident(SyncRecord $record): Incident
+    {
+        $payload = $this->payload($record, [
+            'incident_type_id', 'forest_area_id', 'description', 'latitude', 'longitude', 'occurred_at',
+        ]);
+        $statusId = $payload['case_status_id'] ?? CaseStatus::query()->where('name', 'Reported')->value('id');
+
+        if ($statusId === null) {
+            throw ValidationException::withMessages(['case_status_id' => 'Status awal insiden tidak tersedia.']);
+        }
+
+        $existing = Incident::query()->where('client_uuid', $record->client_uuid)->first();
+
+        if ($existing !== null) {
+            abort_unless($existing->reporter_id === $record->user_id, 403);
+
+            return $existing;
+        }
+
+        return Incident::query()->create([
+            'code' => $payload['code'] ?? 'INC-OFF-'.Str::upper(Str::random(10)),
+            'client_uuid' => $record->client_uuid,
+            'reporter_id' => $record->user_id,
+            'incident_type_id' => $payload['incident_type_id'],
+            'forest_area_id' => $payload['forest_area_id'],
+            'patrol_id' => $payload['patrol_id'] ?? null,
+            'risk_level_id' => $payload['risk_level_id'] ?? null,
+            'case_status_id' => $statusId,
+            'description' => $payload['description'],
+            'latitude' => $payload['latitude'],
+            'longitude' => $payload['longitude'],
+            'gps_accuracy' => $payload['gps_accuracy'] ?? null,
+            'occurred_at' => $payload['occurred_at'],
+        ]);
+    }
+
+    private function persistObservation(SyncRecord $record): Observation
+    {
+        $payload = $this->payload($record, [
+            'patrol_id', 'category', 'description', 'latitude', 'longitude', 'observed_at',
+        ]);
+        $patrol = Patrol::query()->whereKey($payload['patrol_id'])->where('ranger_id', $record->user_id)->firstOrFail();
+        $existing = Observation::query()->where('client_uuid', $record->client_uuid)->first();
+
+        if ($existing !== null) {
+            abort_unless($existing->patrol_id === $patrol->id, 403);
+
+            return $existing;
+        }
+
+        return $patrol->observations()->create([
+            'client_uuid' => $record->client_uuid,
+            'category' => $payload['category'],
+            'description' => trim($payload['description']),
+            'latitude' => $payload['latitude'],
+            'longitude' => $payload['longitude'],
+            'observed_at' => $payload['observed_at'],
+            'location_recorded_at' => $payload['location_recorded_at'] ?? null,
+        ]);
+    }
+
+    private function persistPatrol(SyncRecord $record): Patrol
+    {
+        abort_unless($record->user->isRanger(), 403);
+        $payload = $this->payload($record, ['forest_area_id', 'scheduled_at']);
+        $existing = Patrol::query()->where('client_uuid', $record->client_uuid)->first();
+
+        if ($existing !== null) {
+            abort_unless($existing->ranger_id === $record->user_id, 403);
+
+            return $existing;
+        }
+
+        return Patrol::query()->create([
+            'code' => $payload['code'] ?? 'P-OFF-'.Str::upper(Str::random(10)),
+            'client_uuid' => $record->client_uuid,
+            'ranger_id' => $record->user_id,
+            'forest_area_id' => $payload['forest_area_id'],
+            'created_by' => $record->user_id,
+            'scheduled_at' => $payload['scheduled_at'],
+            'status' => $payload['status'] ?? PatrolStatus::Assigned,
+            'created_at' => now(),
+        ]);
+    }
+
+    private function persistPatrolCheckpoint(SyncRecord $record): PatrolCheckpoint
+    {
+        $payload = $this->payload($record, ['patrol_id', 'checkpoint_id', 'sequence']);
+        $patrol = Patrol::query()->whereKey($payload['patrol_id'])->where('ranger_id', $record->user_id)->firstOrFail();
+        $existing = PatrolCheckpoint::query()->where('client_uuid', $record->client_uuid)->first();
+
+        if ($existing !== null) {
+            abort_unless($existing->patrol_id === $patrol->id, 403);
+
+            return $existing;
+        }
+
+        return $patrol->patrolCheckpoints()->create([
+            'client_uuid' => $record->client_uuid,
+            'checkpoint_id' => $payload['checkpoint_id'],
+            'sequence' => $payload['sequence'],
+            'visited_at' => $payload['visited_at'] ?? null,
+            'latitude' => $payload['latitude'] ?? null,
+            'longitude' => $payload['longitude'] ?? null,
+        ]);
+    }
+
+    private function persistEvidence(SyncRecord $record): Evidence
+    {
+        $payload = $this->payload($record, ['uploaded_by', 'file_path', 'mime_type', 'file_size']);
+        $existing = Evidence::query()->where('client_uuid', $record->client_uuid)->first();
+
+        if ($existing !== null) {
+            abort_unless($existing->uploaded_by === $record->user_id, 403);
+
+            return $existing;
+        }
+
+        abort_unless(($payload['uploaded_by'] ?? $record->user_id) === $record->user_id, 403);
+
+        return Evidence::query()->create([
+            ...$payload,
+            'client_uuid' => $record->client_uuid,
+            'uploaded_by' => $record->user_id,
+        ]);
+    }
+
+    /** @param list<string> $required */
+    private function payload(SyncRecord $record, array $required): array
+    {
+        $payload = is_array($record->payload) ? $record->payload : [];
+        $missing = collect($required)
+            ->filter(fn (string $key): bool => ! array_key_exists($key, $payload) || $payload[$key] === '')
+            ->values()
+            ->all();
+
+        if ($missing !== []) {
+            throw ValidationException::withMessages([
+                'payload' => 'Payload sinkronisasi belum lengkap: '.implode(', ', $missing).'.',
+            ]);
+        }
+
+        return $payload;
+    }
+}
