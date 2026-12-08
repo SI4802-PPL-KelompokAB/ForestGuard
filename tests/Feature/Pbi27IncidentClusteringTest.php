@@ -43,6 +43,37 @@ class Pbi27IncidentClusteringTest extends TestCase
         $this->assertLessThan(0.2, $distance);
     }
 
+    /** TC-PBI27-01: laporan dengan koordinat valid dapat diproses. */
+    public function test_incident_with_valid_coordinates_can_be_processed(): void
+    {
+        $incident = $this->createIncident('CLUSTER-VALID', -6.9000, 107.6000);
+
+        app(IncidentClusteringService::class)->cluster([$incident->id], 5.0);
+
+        $this->assertDatabaseHas('incident_cluster_incident', [
+            'incident_id' => $incident->id,
+        ]);
+        $this->assertDatabaseHas('incident_clusters', [
+            'report_count' => 1,
+            'radius_km' => 5.0,
+        ]);
+    }
+
+    /** TC-PBI27-04: laporan di luar radius tidak masuk kelompok yang sama. */
+    public function test_incidents_outside_radius_are_not_grouped_together(): void
+    {
+        $first = $this->createIncident('CLUSTER-FAR-01', -6.9000, 107.6000);
+        $second = $this->createIncident('CLUSTER-FAR-02', -6.9500, 107.6000);
+
+        $clusters = app(IncidentClusteringService::class)->cluster([], 1.0);
+
+        $this->assertCount(2, $clusters);
+        $this->assertSame(1, $clusters[0]->incidents()->count());
+        $this->assertSame(1, $clusters[1]->incidents()->count());
+        $this->assertDatabaseHas('incident_cluster_incident', ['incident_id' => $first->id]);
+        $this->assertDatabaseHas('incident_cluster_incident', ['incident_id' => $second->id]);
+    }
+
     public function test_incidents_within_radius_share_a_cluster_and_centroid_is_calculated(): void
     {
         $nearbyOne = $this->createIncident('CLUSTER-01', -6.9000, 107.6000);
