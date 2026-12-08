@@ -51,6 +51,7 @@ Route::post('/logout', LogoutController::class)
 
 Route::middleware(['auth', 'active', 'role:citizen|ranger'])->prefix('sync')->name('sync.')->group(function () {
     Route::get('/', [SyncRecordController::class, 'index'])->name('index');
+    Route::post('/evidence', [SyncRecordController::class, 'uploadEvidence'])->name('evidence');
     Route::get('/{syncRecord}', [SyncRecordController::class, 'show'])->name('show');
     Route::post('/', [SyncRecordController::class, 'store'])->name('store');
     Route::post('/process', [SyncRecordController::class, 'process'])->name('process');

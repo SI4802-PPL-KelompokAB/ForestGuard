@@ -128,9 +128,6 @@
             </header>
 
             <main class="flex-1 px-4 py-5 md:px-8">
-                @if ($errors->any())
-                    <x-alert type="error" class="mb-4">{{ $errors->first() }}</x-alert>
-                @endif
                 @yield('content')
             </main>
         </div>
@@ -138,7 +135,7 @@
 
     @if (session('status') || session('warning') || session('error') || $errors->any())
         <div id="app-toast"
-             class="pointer-events-none fixed inset-x-4 top-4 z-[9999] flex justify-center"
+             class="pointer-events-none fixed inset-x-0 top-4 z-[9999] flex justify-center px-4"
              role="status"
              aria-live="polite">
             <div class="pointer-events-none w-full max-w-md rounded-xl border bg-white p-5 text-center shadow-2xl

@@ -175,6 +175,82 @@ export async function getQueueSummary(userId) {
     };
 }
 
+export async function getByKeyFromStore(userId, storeName, key) {
+    return getByKey(userId, storeName, key);
+}
+
+export async function updateSyncQueueItem(userId, clientUuid, updates) {
+    const db = await openDatabase(userId);
+    const storeNames = [
+        OFFLINE_STORES.SYNC_QUEUE,
+        OFFLINE_STORES.PATROLS,
+        OFFLINE_STORES.PATROL_CHECKPOINTS,
+        OFFLINE_STORES.OBSERVATIONS,
+        OFFLINE_STORES.PATROL_TRACKS,
+        OFFLINE_STORES.INCIDENTS,
+    ];
+
+    try {
+        const tx = db.transaction(storeNames, 'readwrite');
+        const queueStore = tx.objectStore(OFFLINE_STORES.SYNC_QUEUE);
+        const queueItem = await requestToPromise(queueStore.get(clientUuid));
+
+        if (!queueItem) {
+            return null;
+        }
+
+        const updatedQueueItem = { ...queueItem, ...updates };
+        queueStore.put(updatedQueueItem);
+
+        const entityStoreByType = {
+            patrol_start: OFFLINE_STORES.PATROLS,
+            patrol_finish: OFFLINE_STORES.PATROLS,
+            patrol_checkpoint: OFFLINE_STORES.PATROL_CHECKPOINTS,
+            patrol_track: OFFLINE_STORES.PATROL_TRACKS,
+            observation: OFFLINE_STORES.OBSERVATIONS,
+            incident: OFFLINE_STORES.INCIDENTS,
+        };
+        const entityStoreName = entityStoreByType[queueItem.entity_type];
+
+        if (entityStoreName) {
+            const entityStore = tx.objectStore(entityStoreName);
+            const entity = await requestToPromise(entityStore.get(queueItem.entity_uuid || clientUuid));
+            if (entity) {
+                entity.sync_status = updates.status || entity.sync_status;
+                if (updates.synced_at !== undefined) entity.synced_at = updates.synced_at;
+                if (updates.error_message !== undefined) entity.error_message = updates.error_message;
+                if (updates.entity_id !== undefined) entity.server_id = updates.entity_id;
+                entityStore.put(entity);
+            }
+        }
+
+        await transactionToPromise(tx);
+        return updatedQueueItem;
+    } finally {
+        db.close();
+    }
+}
+
+export async function updateLocalEntityStatus(userId, storeName, clientUuid, updates) {
+    const db = await openDatabase(userId);
+
+    try {
+        const tx = db.transaction([storeName], 'readwrite');
+        const store = tx.objectStore(storeName);
+        const entity = await requestToPromise(store.get(clientUuid));
+
+        if (!entity) {
+            return null;
+        }
+
+        store.put({ ...entity, ...updates });
+        await transactionToPromise(tx);
+        return entity;
+    } finally {
+        db.close();
+    }
+}
+
 export async function hasActiveInProgressPatrol(userId, excludePatrolId = null) {
     const [ref, localPatrols] = await Promise.all([
         getReferenceData(userId),

@@ -24,7 +24,8 @@ return [
     |
     */
 
-    'evidence_disk' => env('EVIDENCE_DISK', 's3'),
+    // Local development stores evidence on disk; production can opt into S3 explicitly.
+    'evidence_disk' => env('EVIDENCE_DISK', env('APP_ENV') === 'production' ? 's3' : 'local'),
 
     /*
     |--------------------------------------------------------------------------
