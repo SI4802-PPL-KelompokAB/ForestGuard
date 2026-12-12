@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\GisMapController as AdminGisMapController;
 use App\Http\Controllers\Admin\IncidentClusterController;
 use App\Http\Controllers\Admin\IncidentController as AdminIncidentController;
 use App\Http\Controllers\Admin\Master\CaseStatusController;
@@ -19,12 +20,12 @@ use App\Http\Controllers\Citizen\IncidentController as CitizenIncidentController
 use App\Http\Controllers\EvidenceController;
 use App\Http\Controllers\EvidenceTestController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\Ranger\GisMapController as RangerGisMapController;
 use App\Http\Controllers\Ranger\HomeController as RangerHomeController;
 use App\Http\Controllers\Ranger\IncidentController as RangerIncidentController;
 use App\Http\Controllers\Ranger\OfflineBootstrapController;
 use App\Http\Controllers\Ranger\PatrolController as RangerPatrolController;
 use App\Http\Controllers\Ranger\PatrolFieldRecordController;
-
 use App\Http\Controllers\Ranger\SyncController as RangerSyncController;
 use App\Http\Controllers\SyncRecordController;
 use App\Support\RoleHome;
@@ -98,6 +99,8 @@ Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ra
     Route::get('/laporan/{incident}', [RangerIncidentController::class, 'show'])->name('incidents.show');
     Route::get('/kasus', [RangerIncidentController::class, 'index'])->name('cases.index');
     Route::get('/kasus/{incident}', [RangerIncidentController::class, 'show'])->name('cases.show');
+    Route::get('/peta', [RangerGisMapController::class, 'index'])->name('gis.index');
+    Route::get('/peta/data', [RangerGisMapController::class, 'data'])->name('gis.data');
     Route::post('/kasus/{incident}/mulai-verifikasi', [RangerIncidentController::class, 'startVerification'])->name('cases.start-verification');
     Route::post('/kasus/{incident}/pembaruan', [RangerIncidentController::class, 'submitInvestigation'])->name('cases.investigation-update');
     Route::post('/kasus/{incident}/status', [RangerIncidentController::class, 'updateStatus'])->name('cases.update-status');
@@ -106,6 +109,8 @@ Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ra
 Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
     // PBI-03: Route manajemen pengguna Admin.
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::get('/peta-gis', [AdminGisMapController::class, 'index'])->name('gis.index');
+    Route::get('/peta-gis/data', [AdminGisMapController::class, 'data'])->name('gis.data');
     Route::get('/kasus', [AdminIncidentController::class, 'index'])->name('incidents.index');
     Route::get('/kasus/{incident}', [AdminIncidentController::class, 'show'])->name('incidents.show');
     Route::post('/kasus/{incident}/status', [AdminIncidentController::class, 'updateStatus'])->name('incidents.update-status');
