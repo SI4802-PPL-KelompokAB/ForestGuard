@@ -37,10 +37,13 @@ class Pbi20SynchronizationTest extends TestCase
     {
         $user = User::factory()->citizen()->create();
         $otherUser = User::factory()->ranger()->create();
-        $this->record($user, SyncRecordStatus::Pending, 'OWN-PENDING');
-        $this->record($user, SyncRecordStatus::Synced, 'OWN-SYNCED');
-        $this->record($user, SyncRecordStatus::Failed, 'OWN-FAILED');
-        $this->record($otherUser, SyncRecordStatus::Pending, 'OTHER-PENDING');
+        $ownPendingUuid = (string) Str::uuid();
+        $otherPendingUuid = (string) Str::uuid();
+
+        $this->record($user, SyncRecordStatus::Pending, $ownPendingUuid);
+        $this->record($user, SyncRecordStatus::Synced);
+        $this->record($user, SyncRecordStatus::Failed);
+        $this->record($otherUser, SyncRecordStatus::Pending, $otherPendingUuid);
 
         $this->actingAs($user)
             ->get(route('sync.index'))
@@ -48,8 +51,8 @@ class Pbi20SynchronizationTest extends TestCase
             ->assertSee('Pending')
             ->assertSee('Synced')
             ->assertSee('Failed')
-            ->assertSee('OWN-PENDING')
-            ->assertDontSee('OTHER-PENDING');
+            ->assertSee($ownPendingUuid)
+            ->assertDontSee($otherPendingUuid);
     }
 
     public function test_offline_payload_is_stored_as_pending_and_dispatched(): void
@@ -90,7 +93,7 @@ class Pbi20SynchronizationTest extends TestCase
     public function test_processor_marks_valid_data_as_synced_after_server_persistence(): void
     {
         $user = User::factory()->citizen()->create();
-        $record = $this->record($user, SyncRecordStatus::Pending, 'PROCESS-SUCCESS');
+        $record = $this->record($user, SyncRecordStatus::Pending);
         $record->update([
             'entity_type' => 'incident',
             'payload' => $this->incidentPayload(),
@@ -107,7 +110,7 @@ class Pbi20SynchronizationTest extends TestCase
     public function test_processor_marks_invalid_data_as_failed_with_error_message(): void
     {
         $user = User::factory()->citizen()->create();
-        $record = $this->record($user, SyncRecordStatus::Pending, 'PROCESS-FAILED');
+        $record = $this->record($user, SyncRecordStatus::Pending);
         $record->update(['entity_type' => 'incident', 'payload' => []]);
 
         $processed = app(SyncRecordProcessor::class)->process($record->fresh());
@@ -121,7 +124,7 @@ class Pbi20SynchronizationTest extends TestCase
     {
         Queue::fake();
         $user = User::factory()->citizen()->create();
-        $record = $this->record($user, SyncRecordStatus::Failed, 'RETRY-ME');
+        $record = $this->record($user, SyncRecordStatus::Failed);
         $record->update(['error_message' => 'Gagal sebelumnya', 'attempts' => 1]);
 
         $this->actingAs($user)
@@ -140,7 +143,7 @@ class Pbi20SynchronizationTest extends TestCase
     public function test_processing_the_same_record_twice_is_idempotent(): void
     {
         $user = User::factory()->citizen()->create();
-        $record = $this->record($user, SyncRecordStatus::Pending, 'IDEMPOTENT-SYNC');
+        $record = $this->record($user, SyncRecordStatus::Pending);
         $record->update(['entity_type' => 'incident', 'payload' => $this->incidentPayload()]);
         $processor = app(SyncRecordProcessor::class);
 
@@ -155,7 +158,7 @@ class Pbi20SynchronizationTest extends TestCase
     {
         $owner = User::factory()->citizen()->create();
         $other = User::factory()->ranger()->create();
-        $record = $this->record($owner, SyncRecordStatus::Pending, 'PRIVATE-SYNC');
+        $record = $this->record($owner, SyncRecordStatus::Pending);
 
         $this->get(route('sync.index'))->assertRedirect(route('login'));
         $this->actingAs($other)->get(route('sync.show', $record))->assertNotFound();
@@ -174,10 +177,10 @@ class Pbi20SynchronizationTest extends TestCase
         ];
     }
 
-    private function record(User $user, SyncRecordStatus $status, string $clientUuid): SyncRecord
+    private function record(User $user, SyncRecordStatus $status, ?string $clientUuid = null): SyncRecord
     {
         $record = $user->syncRecords()->create([
-            'client_uuid' => $clientUuid,
+            'client_uuid' => $clientUuid ?? (string) Str::uuid(),
             'entity_type' => 'incident',
             'payload' => [],
             'status' => $status,
