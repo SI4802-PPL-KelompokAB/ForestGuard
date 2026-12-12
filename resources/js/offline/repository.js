@@ -63,9 +63,11 @@ function buildQueueRecord({ userId, entityType, clientUuid, entityUuid, payload 
         entity_type: entityType,
         client_uuid: clientUuid,
         entity_uuid: entityUuid || clientUuid,
+        server_id: null,
         payload,
         status: SYNC_STATUS.PENDING,
         attempts: 0,
+        attempt_history: [],
         created_at: new Date().toISOString(),
         last_attempt_at: null,
         synced_at: null,
@@ -173,6 +175,179 @@ export async function getQueueSummary(userId) {
         total: items.length,
         items,
     };
+}
+
+export async function getQueueCounts(userId) {
+    const summary = await getQueueSummary(userId);
+    return {
+        pending: summary.pending,
+        synced: summary.synced,
+        failed: summary.failed,
+        total: summary.total,
+    };
+}
+
+export async function listQueueRecords(userId, filter = {}) {
+    const items = await getSyncQueue(userId, filter?.status || null);
+    if (!filter?.entity_type) {
+        return items;
+    }
+
+    return items.filter((item) => item.entity_type === filter.entity_type);
+}
+
+export async function getEvidenceByUuid(userId, evidenceUuid) {
+    if (!evidenceUuid) return null;
+    return await getByKey(userId, OFFLINE_STORES.EVIDENCES, evidenceUuid);
+}
+
+const ENTITY_STORE_BY_TYPE = {
+    patrol: OFFLINE_STORES.PATROLS,
+    patrol_start: OFFLINE_STORES.PATROLS,
+    patrol_finish: OFFLINE_STORES.PATROLS,
+    patrol_checkpoint: OFFLINE_STORES.PATROL_CHECKPOINTS,
+    observation: OFFLINE_STORES.OBSERVATIONS,
+    patrol_track: OFFLINE_STORES.PATROL_TRACKS,
+    incident: OFFLINE_STORES.INCIDENTS,
+    evidence: OFFLINE_STORES.EVIDENCES,
+};
+
+export async function applyQueueSyncOutcome(userId, clientUuid, outcome) {
+    const nowIso = new Date().toISOString();
+    const db = await openDatabase(userId);
+    try {
+        const preTx = db.transaction([OFFLINE_STORES.SYNC_QUEUE], 'readonly');
+        const current = await requestToPromise(preTx.objectStore(OFFLINE_STORES.SYNC_QUEUE).get(clientUuid));
+        if (!current) {
+            return null;
+        }
+
+        const entityStoreName = ENTITY_STORE_BY_TYPE[current.entity_type];
+        const evidenceUuid = current.entity_type === 'evidence'
+            ? current.entity_uuid
+            : (current.payload?.evidence_client_uuid || null);
+
+        const storeNames = new Set([OFFLINE_STORES.SYNC_QUEUE]);
+        if (entityStoreName) storeNames.add(entityStoreName);
+        if (evidenceUuid) storeNames.add(OFFLINE_STORES.EVIDENCES);
+
+        const tx = db.transaction(Array.from(storeNames), 'readwrite');
+        const queueStore = tx.objectStore(OFFLINE_STORES.SYNC_QUEUE);
+        const queueItem = await requestToPromise(queueStore.get(clientUuid));
+        if (!queueItem) {
+            await transactionToPromise(tx);
+            return null;
+        }
+
+        const history = Array.isArray(queueItem.attempt_history) ? queueItem.attempt_history : [];
+        const nextAttempts = (queueItem.attempts || 0) + (outcome.incrementAttempt === false ? 0 : 1);
+
+        queueItem.status = outcome.status;
+        queueItem.attempts = nextAttempts;
+        queueItem.last_attempt_at = nowIso;
+        queueItem.error_message = outcome.status === SYNC_STATUS.SYNCED ? null : (outcome.message || null);
+
+        if (outcome.status === SYNC_STATUS.SYNCED) {
+            queueItem.synced_at = queueItem.synced_at || nowIso;
+            if (outcome.serverId !== undefined && outcome.serverId !== null) {
+                queueItem.server_id = outcome.serverId;
+            }
+        }
+
+        history.push({
+            attempt: nextAttempts,
+            at: nowIso,
+            status: outcome.apiStatus || outcome.status,
+            http_status: outcome.httpStatus || null,
+            message: outcome.message || null,
+        });
+        queueItem.attempt_history = history;
+        queueStore.put(queueItem);
+
+        if (entityStoreName) {
+            const entityStore = tx.objectStore(entityStoreName);
+            const entity = await requestToPromise(entityStore.get(queueItem.entity_uuid || queueItem.client_uuid));
+            if (entity) {
+                entity.sync_status = outcome.status;
+                if (outcome.serverId !== undefined && outcome.serverId !== null) {
+                    entity.server_id = outcome.serverId;
+                }
+                if (outcome.status === SYNC_STATUS.SYNCED) {
+                    entity.synced_at = queueItem.synced_at;
+                }
+                entityStore.put(entity);
+            }
+        }
+
+        // Release photo Blob from IndexedDB once synced while retaining metadata
+        if (outcome.status === SYNC_STATUS.SYNCED && evidenceUuid) {
+            const evidenceStore = tx.objectStore(OFFLINE_STORES.EVIDENCES);
+            const evidence = await requestToPromise(evidenceStore.get(evidenceUuid));
+            if (evidence) {
+                evidence.blob = null;
+                evidence.blob_released = true;
+                evidence.sync_status = SYNC_STATUS.SYNCED;
+                evidence.synced_at = queueItem.synced_at;
+                evidenceStore.put(evidence);
+            }
+        }
+
+        await transactionToPromise(tx);
+        return queueItem;
+    } finally {
+        db.close();
+    }
+}
+
+export async function retryQueueRecord(userId, clientUuid) {
+    const db = await openDatabase(userId);
+    try {
+        const preTx = db.transaction([OFFLINE_STORES.SYNC_QUEUE], 'readonly');
+        const current = await requestToPromise(preTx.objectStore(OFFLINE_STORES.SYNC_QUEUE).get(clientUuid));
+        if (!current) {
+            throw new Error('Record antrean tidak ditemukan.');
+        }
+
+        const entityStoreName = ENTITY_STORE_BY_TYPE[current.entity_type];
+        const storeNames = entityStoreName ? [OFFLINE_STORES.SYNC_QUEUE, entityStoreName] : [OFFLINE_STORES.SYNC_QUEUE];
+        const tx = db.transaction(storeNames, 'readwrite');
+        const queueStore = tx.objectStore(OFFLINE_STORES.SYNC_QUEUE);
+        const queueItem = await requestToPromise(queueStore.get(clientUuid));
+
+        if (!queueItem) {
+            await transactionToPromise(tx);
+            return null;
+        }
+
+        queueItem.status = SYNC_STATUS.PENDING;
+        queueItem.error_message = null;
+        queueStore.put(queueItem);
+
+        if (entityStoreName) {
+            const entityStore = tx.objectStore(entityStoreName);
+            const entity = await requestToPromise(entityStore.get(queueItem.entity_uuid || queueItem.client_uuid));
+            if (entity) {
+                entity.sync_status = SYNC_STATUS.PENDING;
+                entityStore.put(entity);
+            }
+        }
+
+        await transactionToPromise(tx);
+        return queueItem;
+    } finally {
+        db.close();
+    }
+}
+
+export async function retryAllFailedRecords(userId) {
+    const failedItems = await getSyncQueue(userId, SYNC_STATUS.FAILED);
+    let retried = 0;
+    for (const item of failedItems) {
+        const updated = await retryQueueRecord(userId, item.client_uuid);
+        if (updated) retried += 1;
+    }
+
+    return { retried };
 }
 
 export async function hasActiveInProgressPatrol(userId, excludePatrolId = null) {

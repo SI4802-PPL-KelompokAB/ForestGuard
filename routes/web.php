@@ -24,6 +24,7 @@ use App\Http\Controllers\Ranger\IncidentController as RangerIncidentController;
 use App\Http\Controllers\Ranger\OfflineBootstrapController;
 use App\Http\Controllers\Ranger\PatrolController as RangerPatrolController;
 use App\Http\Controllers\Ranger\PatrolFieldRecordController;
+use App\Http\Controllers\Ranger\SyncController as RangerSyncController;
 use App\Support\RoleHome;
 use Illuminate\Support\Facades\Route;
 
@@ -70,6 +71,9 @@ Route::middleware(['auth', 'active', 'role:citizen'])->prefix('citizen')->name('
 Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ranger.')->group(function () {
     Route::get('/', RangerHomeController::class)->name('home');
     Route::get('/offline/bootstrap', OfflineBootstrapController::class)->name('offline.bootstrap');
+    Route::post('/sync', [RangerSyncController::class, 'store'])
+        ->middleware('throttle:60,1')
+        ->name('sync.store');
     Route::get('/patroli', [RangerPatrolController::class, 'index'])->name('patrols.index');
     Route::get('/patroli/{patrol}', [RangerPatrolController::class, 'show'])->name('patrols.show');
     Route::post('/patroli/{patrol}/mulai', [RangerPatrolController::class, 'start'])->name('patrols.start');

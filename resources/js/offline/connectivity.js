@@ -14,17 +14,20 @@ import {
     getEffectivePatrolStatus,
     getOfflineObservationByUuid,
     getPatrolOfflineOverlay,
+    getQueueCounts,
     getQueueSummary,
     getReferenceData,
     getSyncQueue,
     hasActiveInProgressPatrol,
     isWithinWestJava,
+    listQueueRecords,
     markTracksSynced,
     recordCheckpointOffline,
     recordObservationOffline,
     saveReferenceData,
     startPatrolOffline,
 } from './repository';
+import { createSyncApi } from './sync-engine';
 
 export function getRangerContext() {
     const roleMeta = document.querySelector('meta[name="fg-user-role"]');
@@ -335,6 +338,8 @@ export async function initRangerOfflineSupport() {
     }
 
     const { userId } = ctx;
+    const syncApi = createSyncApi(userId);
+    window.ForestGuardSync = syncApi;
 
     window.ForestGuardOffline = {
         userId,
@@ -349,6 +354,11 @@ export async function initRangerOfflineSupport() {
         getAllFromStore: (storeName, id = userId) => getAllFromStore(id, storeName),
         getSyncQueue: (status = null, id = userId) => getSyncQueue(id, status),
         getQueueSummary: (id = userId) => getQueueSummary(id),
+        getCounts: (id = userId) => getQueueCounts(id),
+        listRecords: (filter = {}, id = userId) => listQueueRecords(id, filter),
+        syncNow: () => syncApi.syncNow(),
+        retryRecord: (clientUuid) => syncApi.retryRecord(clientUuid),
+        retryAllFailed: () => syncApi.retryAllFailed(),
         getReferenceData: (id = userId) => getReferenceData(id),
         saveReferenceData: (data, id = userId) => saveReferenceData(id, data),
         clearReferenceData: (id = userId) => clearReferenceData(id),
@@ -393,11 +403,19 @@ export async function initRangerOfflineSupport() {
     window.dispatchEvent(new CustomEvent('fg:offline-ready', { detail: { userId } }));
 
     if (navigator.onLine) {
+        const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
+        if (counts.pending > 0) {
+            await syncApi.syncNow().catch(() => null);
+        }
         await syncBootstrapAndPrecache(userId);
     }
 
     window.addEventListener('online', async () => {
         updateConnectivityBadges(true);
+        const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
+        if (counts.pending > 0) {
+            await syncApi.syncNow().catch(() => null);
+        }
         await syncBootstrapAndPrecache(userId);
         await refreshSummaryWidgets(userId);
     });
