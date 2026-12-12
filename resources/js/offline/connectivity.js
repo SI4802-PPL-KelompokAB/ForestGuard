@@ -15,11 +15,13 @@ import {
     getEffectivePatrolStatus,
     getOfflineObservationByUuid,
     getPatrolOfflineOverlay,
+    getQueueCounts,
     getQueueSummary,
     getReferenceData,
     getSyncQueue,
     hasActiveInProgressPatrol,
     isWithinWestJava,
+    listQueueRecords,
     markTracksSynced,
     recordCheckpointOffline,
     recordObservationOffline,
@@ -28,6 +30,7 @@ import {
     updateLocalEntityStatus,
     updateSyncQueueItem,
 } from './repository';
+import { createSyncApi } from './sync-engine';
 
 const SYNCABLE_ENTITY_TYPES = new Set([
     'incident',
@@ -535,6 +538,8 @@ export async function initRangerOfflineSupport() {
     }
 
     const { userId } = ctx;
+    const syncApi = createSyncApi(userId);
+    window.ForestGuardSync = syncApi;
 
     window.ForestGuardOffline = {
         userId,
@@ -552,6 +557,11 @@ export async function initRangerOfflineSupport() {
         updateLocalEntityStatus: (storeName, clientUuid, updates, id = userId) => updateLocalEntityStatus(id, storeName, clientUuid, updates),
         flushSyncQueue: () => flushSyncQueue(userId),
         getQueueSummary: (id = userId) => getQueueSummary(id),
+        getCounts: (id = userId) => getQueueCounts(id),
+        listRecords: (filter = {}, id = userId) => listQueueRecords(id, filter),
+        syncNow: () => syncApi.syncNow(),
+        retryRecord: (clientUuid) => syncApi.retryRecord(clientUuid),
+        retryAllFailed: () => syncApi.retryAllFailed(),
         getReferenceData: (id = userId) => getReferenceData(id),
         saveReferenceData: (data, id = userId) => saveReferenceData(id, data),
         clearReferenceData: (id = userId) => clearReferenceData(id),
@@ -596,6 +606,10 @@ export async function initRangerOfflineSupport() {
     window.dispatchEvent(new CustomEvent('fg:offline-ready', { detail: { userId } }));
 
     if (navigator.onLine) {
+        const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
+        if (counts.pending > 0) {
+            await syncApi.syncNow().catch(() => null);
+        }
         await syncBootstrapAndPrecache(userId);
         await flushSyncQueue(userId);
         await refreshSummaryWidgets(userId);
@@ -603,6 +617,10 @@ export async function initRangerOfflineSupport() {
 
     window.addEventListener('online', async () => {
         updateConnectivityBadges(true);
+        const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
+        if (counts.pending > 0) {
+            await syncApi.syncNow().catch(() => null);
+        }
         await syncBootstrapAndPrecache(userId);
         await flushSyncQueue(userId);
         await refreshSummaryWidgets(userId);

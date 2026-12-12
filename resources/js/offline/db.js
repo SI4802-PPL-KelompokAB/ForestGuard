@@ -1,4 +1,4 @@
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export const OFFLINE_STORES = {
     PATROLS: 'patrols',
@@ -94,6 +94,12 @@ export function openDatabase(userId) {
                 queue.createIndex('by_status', 'status', { unique: false });
                 queue.createIndex('by_entity_type', 'entity_type', { unique: false });
                 queue.createIndex('by_created_at', 'created_at', { unique: false });
+                queue.createIndex('by_entity_uuid', 'entity_uuid', { unique: false });
+            } else if (event.oldVersion < 2) {
+                const queue = event.target.transaction.objectStore(OFFLINE_STORES.SYNC_QUEUE);
+                if (!queue.indexNames.contains('by_entity_uuid')) {
+                    queue.createIndex('by_entity_uuid', 'entity_uuid', { unique: false });
+                }
             }
 
             if (!db.objectStoreNames.contains(OFFLINE_STORES.REFERENCE_CACHE)) {
