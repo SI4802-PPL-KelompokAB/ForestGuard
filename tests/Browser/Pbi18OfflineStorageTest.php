@@ -289,6 +289,17 @@ class Pbi18OfflineStorageTest extends DuskTestCase
                     ->press('Mulai patroli')
                     ->waitFor('[data-finish-open]');
 
+                // Hold sync lock briefly so PBI-19 auto-sync does not clear the pending item before logout guard is tested
+                $browser->script(<<<'JS'
+const lockName = `fg-sync-u${window.ForestGuardOffline.userId}`;
+if (navigator.locks && typeof navigator.locks.request === 'function') {
+    window.__fgReleaseTestLock = null;
+    navigator.locks.request(lockName, () => new Promise((resolve) => {
+        window.__fgReleaseTestLock = resolve;
+    }));
+}
+JS);
+
                 // Back online -> attempt logout -> confirmation warning appears
                 $this->setNetworkOffline($browser, false);
                 $browser->waitUntil('document.querySelector("[data-connectivity-badge]")?.dataset.state === "online"')
