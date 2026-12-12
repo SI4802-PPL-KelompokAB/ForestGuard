@@ -30,10 +30,12 @@
             $navItems[] = ['label' => 'Patroli', 'href' => route('ranger.patrols.index'), 'active' => 'ranger.patrols.*'];
             $navItems[] = ['label' => 'Kasus', 'href' => route('ranger.cases.index'), 'active' => 'ranger.cases.*'];
             $navItems[] = ['label' => 'Lapor Insiden', 'href' => route('ranger.incidents.create'), 'active' => 'ranger.incidents.*'];
+            $navItems[] = ['label' => 'Peta', 'href' => route('ranger.gis.index'), 'active' => 'ranger.gis.*'];
             $navItems[] = ['label' => 'Sinkronisasi', 'href' => route('sync.index'), 'active' => 'sync.*'];
         }
         if ($user?->isAdmin()) {
             $navItems[] = ['label' => 'Dasbor', 'href' => route('admin.dashboard'), 'active' => 'admin.dashboard'];
+            $navItems[] = ['label' => 'Peta GIS', 'href' => route('admin.gis.index'), 'active' => 'admin.gis.*'];
             $navItems[] = ['label' => 'Kasus', 'href' => route('admin.incidents.index'), 'active' => 'admin.incidents.*'];
             $navItems[] = ['label' => 'Laporan PDF', 'href' => route('admin.reports.index'), 'active' => 'admin.reports.*'];
             $navItems[] = ['label' => 'Pengelompokan Insiden', 'href' => route('admin.incident-clusters.index'), 'active' => 'admin.incident-clusters.*'];
@@ -246,11 +248,11 @@
         });
     </script>
 
-    <nav class="fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white md:hidden">
+    <nav class="fixed inset-x-0 bottom-0 overflow-x-auto border-t border-slate-200 bg-white md:hidden">
         <div class="mx-auto flex max-w-lg">
             @foreach ($navItems as $item)
                 <a href="{{ $item['href'] }}"
-                   class="flex-1 py-3 text-center text-sm {{ request()->routeIs($item['active']) ? 'font-semibold text-forest-700' : 'text-slate-500' }}">
+                   class="min-w-0 flex-1 truncate px-1 py-3 text-center text-xs {{ request()->routeIs($item['active']) ? 'font-semibold text-forest-700' : 'text-slate-500' }}">
                     {{ $item['label'] }}
                 </a>
             @endforeach

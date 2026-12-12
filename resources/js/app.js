@@ -7,3 +7,4 @@ import './patrol-gps';
 import './patrol-field-recording';
 import './incident-clusters-map';
 import './ranger-case-map';
+import './gis-map';
