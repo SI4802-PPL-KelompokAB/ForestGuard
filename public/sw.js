@@ -1,6 +1,6 @@
-const STATIC_CACHE = 'fg-static-v1';
-const PAGE_CACHE = 'fg-ranger-pages-v1';
-const META_CACHE = 'fg-sw-meta-v1';
+const STATIC_CACHE = 'fg-static-v2';
+const PAGE_CACHE = 'fg-ranger-pages-v2';
+const META_CACHE = 'fg-sw-meta-v2';
 const ACTIVE_USER_KEY = '/__fg_sw_active_user__';
 
 const CORE_PRECACHE_URLS = [

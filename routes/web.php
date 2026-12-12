@@ -24,7 +24,9 @@ use App\Http\Controllers\Ranger\IncidentController as RangerIncidentController;
 use App\Http\Controllers\Ranger\OfflineBootstrapController;
 use App\Http\Controllers\Ranger\PatrolController as RangerPatrolController;
 use App\Http\Controllers\Ranger\PatrolFieldRecordController;
+
 use App\Http\Controllers\Ranger\SyncController as RangerSyncController;
+use App\Http\Controllers\SyncRecordController;
 use App\Support\RoleHome;
 use Illuminate\Support\Facades\Route;
 
@@ -48,6 +50,15 @@ Route::middleware('guest')->group(function () {
 Route::post('/logout', LogoutController::class)
     ->middleware('auth')
     ->name('logout');
+
+Route::middleware(['auth', 'active', 'role:citizen|ranger'])->prefix('sync')->name('sync.')->group(function () {
+    Route::get('/', [SyncRecordController::class, 'index'])->name('index');
+    Route::post('/evidence', [SyncRecordController::class, 'uploadEvidence'])->name('evidence');
+    Route::get('/{syncRecord}', [SyncRecordController::class, 'show'])->name('show');
+    Route::post('/', [SyncRecordController::class, 'store'])->name('store');
+    Route::post('/process', [SyncRecordController::class, 'process'])->name('process');
+    Route::post('/{syncRecord}/retry', [SyncRecordController::class, 'retry'])->name('retry');
+});
 
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/bukti/{evidence}', EvidenceController::class)->name('evidence.show');
@@ -102,7 +113,12 @@ Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admi
     Route::get('/laporan', [ReportController::class, 'index'])->name('reports.index');
     Route::get('/laporan/pdf', [ReportController::class, 'export'])->name('reports.pdf');
     Route::get('/pengelompokan-insiden', [IncidentClusterController::class, 'index'])->name('incident-clusters.index');
+    Route::get('/pengelompokan-insiden/riwayat', [IncidentClusterController::class, 'history'])->name('incident-clusters.history');
+    Route::get('/pengelompokan-insiden/{cluster}', [IncidentClusterController::class, 'show'])
+        ->whereNumber('cluster')->name('incident-clusters.show');
     Route::post('/pengelompokan-insiden/proses', [IncidentClusterController::class, 'process'])->name('incident-clusters.process');
+    Route::post('/pengelompokan-insiden/{cluster}/koreksi', [IncidentClusterController::class, 'correct'])
+        ->whereNumber('cluster')->name('incident-clusters.correct');
     Route::get('/patroli', [AdminPatrolController::class, 'index'])->name('patrols.index');
     Route::post('/patroli', [AdminPatrolController::class, 'store'])->name('patrols.store');
     Route::get('/patroli/{patrol}', [AdminPatrolController::class, 'show'])->name('patrols.show');

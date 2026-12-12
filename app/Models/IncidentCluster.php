@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class IncidentCluster extends Model
@@ -18,6 +20,7 @@ class IncidentCluster extends Model
         'radius_km',
         'status',
         'processed_at',
+        'lead_ranger_id',
     ];
 
     protected function casts(): array
@@ -34,5 +37,15 @@ class IncidentCluster extends Model
     public function incidents(): BelongsToMany
     {
         return $this->belongsToMany(Incident::class, 'incident_cluster_incident');
+    }
+
+    public function leadRanger(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'lead_ranger_id')->withTrashed();
+    }
+
+    public function scopeAvailableForReview(Builder $query): Builder
+    {
+        return $query->where('status', 'processed')->whereHas('incidents');
     }
 }

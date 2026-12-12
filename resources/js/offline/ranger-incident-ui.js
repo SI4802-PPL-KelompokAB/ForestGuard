@@ -35,8 +35,59 @@ async function renderOfflineIncidentsList(api) {
 
     try {
         const incidents = await api.getAllFromStore(api.STORES.INCIDENTS);
+        const queueItems = await api.getSyncQueue();
+        const syncedQueueByUuid = new Map(
+            queueItems
+                .filter((item) => item.entity_type === 'incident' && item.status === 'synced')
+                .map((item) => [item.client_uuid, item]),
+        );
+        const syncedServerByUuid = new Map();
+
+        if (navigator.onLine) {
+            const response = await fetch('/sync', {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+                cache: 'no-store',
+            });
+
+            if (response.ok) {
+                const body = await response.json();
+                (body.data || [])
+                    .filter((item) => item.entity_type === 'incident' && item.status === 'synced')
+                    .forEach((item) => syncedServerByUuid.set(item.client_uuid, item));
+            }
+        }
+
+        await Promise.all(incidents
+            .filter((item) => item.sync_status !== 'synced' && (syncedQueueByUuid.has(item.client_uuid) || syncedServerByUuid.has(item.client_uuid)))
+            .map((item) => {
+                const queueItem = syncedQueueByUuid.get(item.client_uuid) || syncedServerByUuid.get(item.client_uuid);
+                const updates = {
+                    status: 'synced',
+                    entity_id: queueItem.entity_id || null,
+                    attempts: queueItem.attempts,
+                    synced_at: queueItem.synced_at || new Date().toISOString(),
+                    error_message: null,
+                };
+
+                return Promise.all([
+                    api.updateSyncQueueItem(item.client_uuid, updates),
+                    api.updateLocalEntityStatus(api.STORES.INCIDENTS, item.client_uuid, {
+                    sync_status: 'synced',
+                    server_id: queueItem.entity_id || null,
+                    synced_at: updates.synced_at,
+                    error_message: null,
+                    }),
+                ]);
+            }));
+
         const pendingIncidents = incidents
-            .filter((item) => item.sync_status === 'pending' || item.sync_status === 'failed')
+            .filter((item) => {
+                const queueItem = syncedQueueByUuid.get(item.client_uuid);
+                return (item.sync_status === 'pending' || item.sync_status === 'failed')
+                    && !queueItem
+                    && !syncedServerByUuid.has(item.client_uuid);
+            })
             .sort((a, b) => String(b.reported_at || '').localeCompare(String(a.reported_at || '')));
 
         const wrapper = document.querySelector('[data-offline-incidents-section]');
@@ -76,6 +127,10 @@ export async function initRangerIncidentOfflineSupport() {
     if (!api) return;
 
     await renderOfflineIncidentsList(api);
+
+    window.addEventListener('fg:offline-queue-updated', () => {
+        renderOfflineIncidentsList(api);
+    });
 
     const form = document.getElementById('incidentForm');
     if (!form || !form.dataset.offlineIncident) {

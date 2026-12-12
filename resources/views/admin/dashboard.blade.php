@@ -19,6 +19,12 @@
 
         {{-- Filter Periode --}}
         <form method="GET" action="{{ route('admin.dashboard') }}" class="flex flex-wrap items-center gap-2" id="filter-form">
+            @if ($clustersAda)
+                <a href="{{ route('admin.incident-clusters.index') }}"
+                   class="rounded-lg border border-forest-200 px-3 py-1.5 text-sm font-semibold text-forest-800 hover:bg-forest-50">
+                    Lihat cluster insiden
+                </a>
+            @endif
             <select name="year" id="year"
                 onchange="document.getElementById('filter-form').submit()"
                 class="rounded-lg border-slate-300 text-sm text-slate-700 py-1.5 px-3 focus:ring-forest-500 focus:border-forest-500">

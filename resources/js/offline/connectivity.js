@@ -10,6 +10,7 @@ import {
     createIncidentOffline,
     finishPatrolOffline,
     generateUuid,
+    getByKeyFromStore,
     getAllFromStore,
     getEffectivePatrolStatus,
     getOfflineObservationByUuid,
@@ -26,8 +27,21 @@ import {
     recordObservationOffline,
     saveReferenceData,
     startPatrolOffline,
+    updateLocalEntityStatus,
+    updateSyncQueueItem,
 } from './repository';
 import { createSyncApi } from './sync-engine';
+
+const SYNCABLE_ENTITY_TYPES = new Set([
+    'incident',
+    'observation',
+    'patrol_start',
+    'patrol_finish',
+    'patrol_checkpoint',
+    'patrol_track',
+]);
+
+let activeSyncPromise = null;
 
 export function getRangerContext() {
     const roleMeta = document.querySelector('meta[name="fg-user-role"]');
@@ -252,6 +266,192 @@ async function syncBootstrapAndPrecache(userId) {
     }
 }
 
+function sleep(milliseconds) {
+    return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+function csrfToken() {
+    return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+}
+
+async function waitForServerSync(recordId) {
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+        const response = await fetch(`/sync/${recordId}`, {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+            cache: 'no-store',
+        });
+
+        if (!response.ok) {
+            throw new Error('Status sinkronisasi server tidak dapat dibaca.');
+        }
+
+        const record = await response.json();
+        if (record.status === SYNC_STATUS.SYNCED || record.status === SYNC_STATUS.FAILED) {
+            return record;
+        }
+
+        await sleep(500);
+    }
+
+    return null;
+}
+
+async function uploadOfflineEvidence(userId, item, entityId) {
+    const evidenceUuid = item.payload?.evidence_client_uuid;
+    if (!evidenceUuid || !entityId || !['incident', 'observation'].includes(item.entity_type)) {
+        return;
+    }
+
+    const evidence = await getByKeyFromStore(userId, OFFLINE_STORES.EVIDENCES, evidenceUuid);
+    if (!evidence?.blob) {
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append('photo', evidence.blob, evidence.file_name || `${evidenceUuid}.jpg`);
+    formData.append('parent_type', item.entity_type);
+    formData.append('parent_id', String(entityId));
+    formData.append('client_uuid', evidence.client_uuid);
+    if (evidence.latitude !== null && evidence.latitude !== undefined) {
+        formData.append('latitude', String(evidence.latitude));
+    }
+    if (evidence.longitude !== null && evidence.longitude !== undefined) {
+        formData.append('longitude', String(evidence.longitude));
+    }
+
+    const response = await fetch('/sync/evidence', {
+        method: 'POST',
+        headers: {
+            Accept: 'application/json',
+            'X-CSRF-TOKEN': csrfToken(),
+        },
+        credentials: 'same-origin',
+        body: formData,
+    });
+
+    if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.message || 'Bukti foto offline gagal disinkronkan.');
+    }
+
+    const result = await response.json();
+    await updateLocalEntityStatus(userId, OFFLINE_STORES.EVIDENCES, evidenceUuid, {
+        sync_status: SYNC_STATUS.SYNCED,
+        synced_at: new Date().toISOString(),
+        server_id: result.evidence?.id || null,
+        error_message: null,
+    });
+}
+
+async function markLocalEntitySynced(userId, item, remote) {
+    const storeByType = {
+        incident: OFFLINE_STORES.INCIDENTS,
+        observation: OFFLINE_STORES.OBSERVATIONS,
+        patrol_start: OFFLINE_STORES.PATROLS,
+        patrol_finish: OFFLINE_STORES.PATROLS,
+        patrol_checkpoint: OFFLINE_STORES.PATROL_CHECKPOINTS,
+        patrol_track: OFFLINE_STORES.PATROL_TRACKS,
+    };
+    const storeName = storeByType[item.entity_type];
+
+    if (!storeName) {
+        return;
+    }
+
+    await updateLocalEntityStatus(userId, storeName, item.client_uuid, {
+        sync_status: remote.status,
+        synced_at: remote.synced_at,
+        server_id: remote.entity_id,
+        error_message: remote.error_message,
+    });
+}
+
+async function flushSyncQueue(userId) {
+    if (!navigator.onLine) {
+        return { synced: 0, failed: 0, pending: 0 };
+    }
+
+    if (activeSyncPromise) {
+        return activeSyncPromise;
+    }
+
+    activeSyncPromise = (async () => {
+        const items = (await getSyncQueue(userId))
+            .filter((item) => [SYNC_STATUS.PENDING, SYNC_STATUS.FAILED].includes(item.status))
+            .filter((item) => SYNCABLE_ENTITY_TYPES.has(item.entity_type))
+            .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+        const result = { synced: 0, failed: 0, pending: 0 };
+
+        for (const item of items) {
+            try {
+                const response = await fetch('/sync', {
+                    method: 'POST',
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken(),
+                    },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                        client_uuid: item.client_uuid,
+                        entity_type: item.entity_type,
+                        payload: item.payload || {},
+                    }),
+                });
+
+                if (!response.ok) {
+                    const body = await response.json().catch(() => ({}));
+                    throw new Error(body.message || 'Data offline ditolak oleh server.');
+                }
+
+                const body = await response.json();
+                const remote = await waitForServerSync(body.record?.id);
+                if (!remote) {
+                    await updateSyncQueueItem(userId, item.client_uuid, {
+                        status: SYNC_STATUS.PENDING,
+                        last_attempt_at: new Date().toISOString(),
+                    });
+                    result.pending += 1;
+                    continue;
+                }
+
+                await updateSyncQueueItem(userId, item.client_uuid, {
+                    status: remote.status,
+                    entity_id: remote.entity_id,
+                    attempts: remote.attempts,
+                    last_attempt_at: remote.last_attempt_at,
+                    synced_at: remote.synced_at,
+                    error_message: remote.error_message,
+                });
+
+                await markLocalEntitySynced(userId, item, remote);
+
+                if (remote.status === SYNC_STATUS.SYNCED) {
+                    await uploadOfflineEvidence(userId, item, remote.entity_id);
+                    result.synced += 1;
+                } else {
+                    result.failed += 1;
+                }
+            } catch (error) {
+                await updateSyncQueueItem(userId, item.client_uuid, {
+                    status: SYNC_STATUS.PENDING,
+                    last_attempt_at: new Date().toISOString(),
+                    error_message: error?.message || 'Sinkronisasi akan dicoba kembali.',
+                });
+                result.pending += 1;
+            }
+        }
+
+        window.dispatchEvent(new CustomEvent('fg:offline-queue-updated'));
+        return result;
+    })().finally(() => {
+        activeSyncPromise = null;
+    });
+
+    return activeSyncPromise;
+}
+
 function attachLogoutGuard(userId) {
     document.querySelectorAll('form[action$="/logout"]').forEach((form) => {
         if (form.dataset.offlineLogoutBound === 'true') {
@@ -353,6 +553,9 @@ export async function initRangerOfflineSupport() {
         validateAndCompressPhoto,
         getAllFromStore: (storeName, id = userId) => getAllFromStore(id, storeName),
         getSyncQueue: (status = null, id = userId) => getSyncQueue(id, status),
+        updateSyncQueueItem: (clientUuid, updates, id = userId) => updateSyncQueueItem(id, clientUuid, updates),
+        updateLocalEntityStatus: (storeName, clientUuid, updates, id = userId) => updateLocalEntityStatus(id, storeName, clientUuid, updates),
+        flushSyncQueue: () => flushSyncQueue(userId),
         getQueueSummary: (id = userId) => getQueueSummary(id),
         getCounts: (id = userId) => getQueueCounts(id),
         listRecords: (filter = {}, id = userId) => listQueueRecords(id, filter),
@@ -408,6 +611,8 @@ export async function initRangerOfflineSupport() {
             await syncApi.syncNow().catch(() => null);
         }
         await syncBootstrapAndPrecache(userId);
+        await flushSyncQueue(userId);
+        await refreshSummaryWidgets(userId);
     }
 
     window.addEventListener('online', async () => {
@@ -417,6 +622,7 @@ export async function initRangerOfflineSupport() {
             await syncApi.syncNow().catch(() => null);
         }
         await syncBootstrapAndPrecache(userId);
+        await flushSyncQueue(userId);
         await refreshSummaryWidgets(userId);
     });
 
