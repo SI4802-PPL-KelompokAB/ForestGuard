@@ -10,7 +10,9 @@ use App\Models\IncidentCluster;
 use App\Models\IncidentType;
 use App\Models\Patrol;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
@@ -26,38 +28,103 @@ class DashboardController extends Controller
 
     public function __invoke(Request $request): View
     {
-        $year = $request->integer('year', now()->year);
-        $month = $request->integer('month', now()->month);
+        [$year, $month] = $this->resolvePeriod($request);
 
-        // Pastikan tahun dan bulan valid
-        $year = max(2020, min((int) now()->year + 1, $year));
-        $month = max(1, min(12, $month));
+        return view('admin.dashboard', array_merge(
+            [
+                'year' => $year,
+                'month' => $month,
+                'tahunTersedia' => range((int) now()->year, 2024, -1),
+            ],
+            $this->buildPeriodMetrics($year, $month),
+            $this->buildOverallKpis(),
+            $this->buildCategoryMetrics($year, $month),
+            [
+                'laporan7Hari' => $this->buildSevenDayTrend(),
+                'perluTindakan' => $this->fetchPendingVerificationQueue(),
+                'poinPetaJson' => $this->buildMapPoints($year, $month),
+            ],
+            $this->buildHighRiskAreas(),
+            $this->buildClusterFilterData($request),
+        ));
+    }
 
-        // Metrik insiden untuk periode terpilih (PBI-29)
-        $baseQuery = fn () => Incident::query()
+    /**
+     * Validasi dan batasi rentang tahun serta bulan dari request.
+     *
+     * @return array{0: int, 1: int}
+     */
+    private function resolvePeriod(Request $request): array
+    {
+        $year = max(2020, min((int) now()->year + 1, $request->integer('year', now()->year)));
+        $month = max(1, min(12, $request->integer('month', now()->month)));
+
+        return [$year, $month];
+    }
+
+    /**
+     * Query dasar insiden untuk periode tahun dan bulan terpilih.
+     *
+     * @return Builder<Incident>
+     */
+    private function periodIncidentQuery(int $year, int $month): Builder
+    {
+        return Incident::query()
             ->whereYear('created_at', $year)
             ->whereMonth('created_at', $month);
+    }
 
-        $totalInsiden = $baseQuery()->count();
-        $insidenDiproses = $baseQuery()->whereHas('caseStatus', fn ($q) => $q->where('name', '!=', 'Reported'))->count();
-        $insidenSelesai = $baseQuery()->whereHas('caseStatus', fn ($q) => $q->where('name', 'Resolved'))->count();
-        $insidenDitolak = $baseQuery()->whereHas('caseStatus', fn ($q) => $q->where('name', 'Rejected'))->count();
+    /**
+     * Hitung metrik ringkasan insiden untuk periode terpilih (PBI-29).
+     *
+     * @return array<string, int>
+     */
+    private function buildPeriodMetrics(int $year, int $month): array
+    {
+        return [
+            'totalInsiden' => $this->periodIncidentQuery($year, $month)->count(),
+            'insidenDiproses' => $this->periodIncidentQuery($year, $month)
+                ->whereHas('caseStatus', fn ($q) => $q->where('name', '!=', 'Reported'))
+                ->count(),
+            'insidenSelesai' => $this->periodIncidentQuery($year, $month)
+                ->whereHas('caseStatus', fn ($q) => $q->where('name', 'Resolved'))
+                ->count(),
+            'insidenDitolak' => $this->periodIncidentQuery($year, $month)
+                ->whereHas('caseStatus', fn ($q) => $q->where('name', 'Rejected'))
+                ->count(),
+        ];
+    }
 
-        // 5 KPI Utama Keseluruhan (PBI-23)
-        $patroliSelesai = Patrol::query()->where('status', PatrolStatus::Completed->value)->count();
-        $insidenTercatat = Incident::query()->count();
-        $kasusAktif = Incident::query()
-            ->whereHas('caseStatus', fn ($q) => $q->whereIn('name', self::ACTIVE_CASE_STATUSES))
-            ->count();
-        $kasusSelesai = Incident::query()
-            ->whereHas('caseStatus', fn ($q) => $q->where('name', 'Resolved'))
-            ->count();
-        $menungguVerifikasi = Incident::query()
-            ->whereHas('caseStatus', fn ($q) => $q->whereIn('name', Incident::PENDING_VERIFICATION_STATUSES))
-            ->count();
+    /**
+     * Hitung 5 KPI utama keseluruhan sistem (PBI-23).
+     *
+     * @return array<string, int>
+     */
+    private function buildOverallKpis(): array
+    {
+        return [
+            'patroliSelesai' => Patrol::query()->where('status', PatrolStatus::Completed->value)->count(),
+            'insidenTercatat' => Incident::query()->count(),
+            'kasusAktif' => Incident::query()
+                ->whereHas('caseStatus', fn ($q) => $q->whereIn('name', self::ACTIVE_CASE_STATUSES))
+                ->count(),
+            'kasusSelesai' => Incident::query()
+                ->whereHas('caseStatus', fn ($q) => $q->where('name', 'Resolved'))
+                ->count(),
+            'menungguVerifikasi' => Incident::query()
+                ->whereHas('caseStatus', fn ($q) => $q->whereIn('name', Incident::PENDING_VERIFICATION_STATUSES))
+                ->count(),
+        ];
+    }
 
-        // Distribusi per jenis insiden (periode terpilih untuk PBI-29, plus keseluruhan untuk grafik PBI-23)
-        $perJenis = $baseQuery()
+    /**
+     * Hitung distribusi insiden per jenis untuk periode terpilih dan keseluruhan.
+     *
+     * @return array<string, Collection<int, mixed>>
+     */
+    private function buildCategoryMetrics(int $year, int $month): array
+    {
+        $perJenis = $this->periodIncidentQuery($year, $month)
             ->join('incident_types', 'incidents.incident_type_id', '=', 'incident_types.id')
             ->select('incident_types.name as label', DB::raw('count(*) as total'))
             ->groupBy('incident_types.name')
@@ -75,20 +142,29 @@ class DashboardController extends Controller
             ])
             ->values();
 
-        // Tren laporan masuk 7 hari terakhir (PBI-23)
+        return [
+            'perJenis' => $perJenis,
+            'kategoriKeseluruhan' => $kategoriKeseluruhan,
+        ];
+    }
+
+    /**
+     * Bangun data tren laporan masuk 7 hari terakhir (PBI-23).
+     *
+     * @return Collection<int, array<string, int|string>>
+     */
+    private function buildSevenDayTrend(): Collection
+    {
         $tz = config('app.timezone');
-        $today = CarbonImmutable::now($tz)->startOfDay();
-        $start7Days = $today->subDays(6);
+        $start7Days = CarbonImmutable::now($tz)->startOfDay()->subDays(6);
 
-        $recentIncidents = Incident::query()
+        $countsByDate = Incident::query()
             ->where('created_at', '>=', $start7Days->utc())
-            ->get(['id', 'created_at']);
-
-        $countsByDate = $recentIncidents
+            ->get(['id', 'created_at'])
             ->groupBy(fn (Incident $incident): string => $incident->created_at->timezone($tz)->format('Y-m-d'))
             ->map->count();
 
-        $laporan7Hari = collect(range(0, 6))->map(function (int $offset) use ($start7Days, $countsByDate): array {
+        return collect(range(0, 6))->map(function (int $offset) use ($start7Days, $countsByDate): array {
             $day = $start7Days->addDays($offset);
             $key = $day->format('Y-m-d');
 
@@ -99,8 +175,15 @@ class DashboardController extends Controller
                 'total' => (int) ($countsByDate->get($key, 0)),
             ];
         })->values();
+    }
 
-        // Area berisiko tinggi berdasarkan skor risiko kasus aktif (PBI-23)
+    /**
+     * Hitung 5 area berisiko tinggi berdasarkan skor risiko kasus aktif (PBI-23).
+     *
+     * @return array{areaBerisikoTinggi: Collection<int, array<string, int|string>>, prioritasPatroliArea: ?string}
+     */
+    private function buildHighRiskAreas(): array
+    {
         $activeIncidents = Incident::query()
             ->with(['forestArea:id,name', 'riskLevel:id,name,sort_order'])
             ->whereHas('caseStatus', fn ($q) => $q->whereIn('name', self::ACTIVE_CASE_STATUSES))
@@ -109,7 +192,7 @@ class DashboardController extends Controller
 
         $areaBerisikoTinggi = $activeIncidents
             ->groupBy('forest_area_id')
-            ->map(function ($group, $forestAreaId): ?array {
+            ->map(function (Collection $group, $forestAreaId): ?array {
                 $area = $group->first()?->forestArea ?? ForestArea::query()->find($forestAreaId);
                 if (! $area) {
                     return null;
@@ -129,34 +212,58 @@ class DashboardController extends Controller
             ->values()
             ->take(5);
 
-        $prioritasPatroliArea = $areaBerisikoTinggi->first()['name'] ?? null;
+        return [
+            'areaBerisikoTinggi' => $areaBerisikoTinggi,
+            'prioritasPatroliArea' => $areaBerisikoTinggi->first()['name'] ?? null,
+        ];
+    }
 
-        // Antrean laporan "Perlu tindakan" (PBI-23)
-        $perluTindakan = Incident::query()
+    /**
+     * Ambil antrean laporan terbaru yang menunggu verifikasi Admin.
+     *
+     * @return Collection<int, Incident>
+     */
+    private function fetchPendingVerificationQueue(): Collection
+    {
+        return Incident::query()
             ->with(['incidentType:id,name', 'forestArea:id,name', 'caseStatus:id,name'])
             ->whereHas('caseStatus', fn ($q) => $q->whereIn('name', Incident::PENDING_VERIFICATION_STATUSES))
             ->latest('created_at')
             ->limit(6)
             ->get();
+    }
 
-        // Daftar insiden untuk peta (dengan koordinat) — maks 500 titik (PBI-29)
-        $poinPeta = $baseQuery()
+    /**
+     * Ambil titik koordinat insiden untuk visualisasi peta (maksimal 500 titik).
+     *
+     * @return Collection<int, array<string, float|int|string>>
+     */
+    private function buildMapPoints(int $year, int $month): Collection
+    {
+        return $this->periodIncidentQuery($year, $month)
             ->select('id', 'code', 'latitude', 'longitude', 'incident_type_id')
             ->with('incidentType:id,name')
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
             ->limit(500)
-            ->get();
+            ->get()
+            ->map(fn (Incident $p): array => [
+                'id' => $p->id,
+                'code' => $p->code,
+                'lat' => (float) $p->latitude,
+                'lng' => (float) $p->longitude,
+                'type' => $p->incidentType?->name ?? 'Tidak diketahui',
+            ])
+            ->values();
+    }
 
-        $poinPetaJson = $poinPeta->map(fn ($p) => [
-            'id' => $p->id,
-            'code' => $p->code,
-            'lat' => (float) $p->latitude,
-            'lng' => (float) $p->longitude,
-            'type' => $p->incidentType?->name ?? 'Tidak diketahui',
-        ])->values();
-
-        // Cluster filter — hanya jika tabel sudah ada di DB
+    /**
+     * Muat data dropdown dan detail cluster terpilih jika tabel cluster tersedia.
+     *
+     * @return array{clusters: Collection<int, IncidentCluster>, clusterId: ?int, clusterDipilih: ?IncidentCluster, clustersAda: bool}
+     */
+    private function buildClusterFilterData(Request $request): array
+    {
         $clustersAda = Schema::hasTable('incident_clusters');
         $clusters = $clustersAda
             ? IncidentCluster::query()
@@ -165,23 +272,17 @@ class DashboardController extends Controller
                 ->orderByDesc('report_count')
                 ->get()
             : collect();
+
         $clusterId = $request->integer('cluster_id') ?: null;
         $clusterDipilih = ($clustersAda && $clusterId)
             ? IncidentCluster::with('incidents:id,latitude,longitude,code,incident_type_id')->find($clusterId)
             : null;
 
-        // Daftar tahun tersedia (sejak 2024)
-        $tahunTersedia = range((int) now()->year, 2024, -1);
-
-        return view('admin.dashboard', compact(
-            'year', 'month',
-            'totalInsiden', 'insidenDiproses', 'insidenSelesai', 'insidenDitolak',
-            'patroliSelesai', 'insidenTercatat', 'kasusAktif', 'kasusSelesai', 'menungguVerifikasi',
-            'perJenis', 'kategoriKeseluruhan', 'laporan7Hari',
-            'areaBerisikoTinggi', 'prioritasPatroliArea', 'perluTindakan',
-            'poinPetaJson',
-            'clusters', 'clusterId', 'clusterDipilih', 'clustersAda',
-            'tahunTersedia',
-        ));
+        return [
+            'clusters' => $clusters,
+            'clusterId' => $clusterId,
+            'clusterDipilih' => $clusterDipilih,
+            'clustersAda' => $clustersAda,
+        ];
     }
 }

@@ -52,81 +52,124 @@ class TransitionIncidentStatus
             $lockedIncident = Incident::with(['caseStatus'])->whereKey($incident->id)->lockForUpdate()->firstOrFail();
             $currentStatus = $lockedIncident->caseStatus;
 
-            if ($currentStatus->is_terminal) {
-                throw new InvalidStatusTransitionException('Kasus yang telah selesai atau ditolak tidak dapat diubah statusnya lagi.');
-            }
+            $targetStatus = $this->resolveAndAuthorizeTarget($actor, $lockedIncident, $currentStatus, $targetStatusName);
+            $normalizedData = $this->normalizeAndValidateTransitionData($lockedIncident, $targetStatusName, $data);
 
-            $targetStatus = CaseStatus::where('name', $targetStatusName)->first();
-            if (! $targetStatus) {
-                throw new InvalidStatusTransitionException("Status tujuan '{$targetStatusName}' tidak ditemukan.");
-            }
-
-            // Check if transition is in the allowed matrix
-            $allowedTargets = $this->allowedTransitions[$currentStatus->name] ?? [];
-            if (! in_array($targetStatusName, $allowedTargets, true)) {
-                throw new InvalidStatusTransitionException(
-                    "Transisi status dari {$currentStatus->name} ke {$targetStatusName} tidak diizinkan."
-                );
-            }
-
-            // Validate Role Permissions
-            $this->validateRolePermission($actor, $lockedIncident, $currentStatus->name, $targetStatusName);
-
-            // Validate Specific Transition Requirements
-            if ($targetStatusName === 'Rejected' && is_string($data['reject_reason'] ?? null)) {
-                $data['reject_reason'] = trim($data['reject_reason']);
-            }
-            $this->validateRequirements($targetStatusName, $data);
-
-            if ($targetStatusName === 'Assigned' && ! $lockedIncident->assignments()->exists()) {
-                throw ValidationException::withMessages([
-                    'ranger_ids' => ['Minimal satu Ranger harus ditugaskan sebelum status menjadi Assigned.'],
-                ]);
-            }
-
-            // Apply updates to incident
-            $lockedIncident->case_status_id = $targetStatus->id;
-
-            if ($targetStatusName === 'Verified') {
-                $lockedIncident->risk_level_id = $this->verificationRisk($data)->id;
-            }
-
-            if ($targetStatusName === 'Rejected') {
-                $lockedIncident->reject_reason = $data['reject_reason'];
-            }
-
-            if ($targetStatusName === 'Resolved') {
-                $lockedIncident->resolution_note = $data['resolution_note'];
-                $lockedIncident->resolved_at = now();
-            }
-
-            $lockedIncident->save();
-
-            // Create immutable status history record
-            $note = match ($targetStatusName) {
-                'Rejected' => $data['reject_reason'],
-                'Resolved' => $data['note'] ?? $data['resolution_note'],
-                default => $data['note'] ?? null,
-            };
-            StatusHistory::create([
-                'incident_id' => $lockedIncident->id,
-                'from_status_id' => $currentStatus->id,
-                'to_status_id' => $targetStatus->id,
-                'changed_by' => $actor->id,
-                'note' => $note,
-                'changed_at' => now(),
-            ]);
-
-            if (in_array($targetStatusName, ['Verified', 'Rejected'], true)) {
-                $this->notificationDispatcher->incidentVerificationDecided($lockedIncident, $targetStatusName);
-            }
-
-            if ($targetStatusName === 'Resolved') {
-                $this->notificationDispatcher->incidentResolved($lockedIncident);
-            }
+            $this->applyStatusChanges($lockedIncident, $targetStatus, $targetStatusName, $normalizedData);
+            $this->recordStatusHistory($lockedIncident, $currentStatus, $targetStatus, $actor, $targetStatusName, $normalizedData);
+            $this->dispatchTransitionNotifications($lockedIncident, $targetStatusName);
 
             return $lockedIncident->fresh(['caseStatus', 'statusHistories', 'riskLevel']);
         });
+    }
+
+    private function resolveAndAuthorizeTarget(
+        User $actor,
+        Incident $lockedIncident,
+        CaseStatus $currentStatus,
+        string $targetStatusName
+    ): CaseStatus {
+        if ($currentStatus->is_terminal) {
+            throw new InvalidStatusTransitionException('Kasus yang telah selesai atau ditolak tidak dapat diubah statusnya lagi.');
+        }
+
+        $targetStatus = CaseStatus::where('name', $targetStatusName)->first();
+        if (! $targetStatus) {
+            throw new InvalidStatusTransitionException("Status tujuan '{$targetStatusName}' tidak ditemukan.");
+        }
+
+        $allowedTargets = $this->allowedTransitions[$currentStatus->name] ?? [];
+        if (! in_array($targetStatusName, $allowedTargets, true)) {
+            throw new InvalidStatusTransitionException(
+                "Transisi status dari {$currentStatus->name} ke {$targetStatusName} tidak diizinkan."
+            );
+        }
+
+        $this->validateRolePermission($actor, $lockedIncident, $currentStatus->name, $targetStatusName);
+
+        return $targetStatus;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function normalizeAndValidateTransitionData(Incident $lockedIncident, string $targetStatusName, array $data): array
+    {
+        if ($targetStatusName === 'Rejected' && is_string($data['reject_reason'] ?? null)) {
+            $data['reject_reason'] = trim($data['reject_reason']);
+        }
+
+        $this->validateRequirements($targetStatusName, $data);
+
+        if ($targetStatusName === 'Assigned' && ! $lockedIncident->assignments()->exists()) {
+            throw ValidationException::withMessages([
+                'ranger_ids' => ['Minimal satu Ranger harus ditugaskan sebelum status menjadi Assigned.'],
+            ]);
+        }
+
+        return $data;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function applyStatusChanges(
+        Incident $lockedIncident,
+        CaseStatus $targetStatus,
+        string $targetStatusName,
+        array $data
+    ): void {
+        $lockedIncident->case_status_id = $targetStatus->id;
+
+        if ($targetStatusName === 'Verified') {
+            $lockedIncident->risk_level_id = $this->verificationRisk($data)->id;
+        } elseif ($targetStatusName === 'Rejected') {
+            $lockedIncident->reject_reason = $data['reject_reason'];
+        } elseif ($targetStatusName === 'Resolved') {
+            $lockedIncident->resolution_note = $data['resolution_note'];
+            $lockedIncident->resolved_at = now();
+        }
+
+        $lockedIncident->save();
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function recordStatusHistory(
+        Incident $lockedIncident,
+        CaseStatus $currentStatus,
+        CaseStatus $targetStatus,
+        User $actor,
+        string $targetStatusName,
+        array $data
+    ): void {
+        $note = match ($targetStatusName) {
+            'Rejected' => $data['reject_reason'],
+            'Resolved' => $data['note'] ?? $data['resolution_note'],
+            default => $data['note'] ?? null,
+        };
+
+        StatusHistory::create([
+            'incident_id' => $lockedIncident->id,
+            'from_status_id' => $currentStatus->id,
+            'to_status_id' => $targetStatus->id,
+            'changed_by' => $actor->id,
+            'note' => $note,
+            'changed_at' => now(),
+        ]);
+    }
+
+    private function dispatchTransitionNotifications(Incident $lockedIncident, string $targetStatusName): void
+    {
+        if (in_array($targetStatusName, ['Verified', 'Rejected'], true)) {
+            $this->notificationDispatcher->incidentVerificationDecided($lockedIncident, $targetStatusName);
+        }
+
+        if ($targetStatusName === 'Resolved') {
+            $this->notificationDispatcher->incidentResolved($lockedIncident);
+        }
     }
 
     /**

@@ -20,77 +20,58 @@ class EvidenceController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        // Guard: Pengguna harus aktif
         if (! $user || ! $user->isUsable()) {
             abort(403, 'Akun pengguna tidak aktif.');
         }
 
-        // 1. Admin berhak mengakses semua berkas bukti
-        if ($user->isAdmin()) {
-            return $this->redirectToSignedUrl($evidence);
+        if (! $this->canAccessEvidence($user, $evidence)) {
+            abort(403, 'Anda tidak memiliki hak akses untuk melihat bukti ini.');
         }
 
-        // 2. Pengunggah asli berhak mengakses bukti yang diunggahnya
-        if ($evidence->uploaded_by === $user->id) {
-            return $this->redirectToSignedUrl($evidence);
+        return $this->redirectToSignedUrl($evidence);
+    }
+
+    private function canAccessEvidence(User $user, Evidence $evidence): bool
+    {
+        if ($user->isAdmin() || $evidence->uploaded_by === $user->id) {
+            return true;
         }
 
-        // 3. Otorisasi spesifik per entitas induk (Parent)
+        return $this->canAccessIncidentEvidence($user, $evidence)
+            || $this->canAccessObservationEvidence($user, $evidence)
+            || $this->canAccessInvestigationEvidence($user, $evidence);
+    }
 
-        // Parent: Laporan Insiden
-        if ($evidence->incident_id !== null) {
-            $incident = $evidence->incident;
-
-            if ($incident !== null) {
-                // Pelapor insiden berhak melihat bukti insiden miliknya
-                if ($incident->reporter_id === $user->id) {
-                    return $this->redirectToSignedUrl($evidence);
-                }
-
-                // Ranger yang ditugaskan pada penanganan insiden
-                if ($incident->assignments()->where('ranger_id', $user->id)->exists()) {
-                    return $this->redirectToSignedUrl($evidence);
-                }
-
-                // Ranger yang berpatroli saat insiden ditemukan
-                if ($incident->patrol !== null && $incident->patrol->ranger_id === $user->id) {
-                    return $this->redirectToSignedUrl($evidence);
-                }
-            }
+    private function canAccessIncidentEvidence(User $user, Evidence $evidence): bool
+    {
+        $incident = $evidence->incident_id !== null ? $evidence->incident : null;
+        if ($incident === null) {
+            return false;
         }
 
-        // Parent: Observasi Patroli (internal ranger, citizen dilarang)
-        if ($evidence->observation_id !== null) {
-            $observation = $evidence->observation;
+        return $incident->reporter_id === $user->id
+            || $incident->assignments()->where('ranger_id', $user->id)->exists()
+            || ($incident->patrol !== null && $incident->patrol->ranger_id === $user->id);
+    }
 
-            if ($observation !== null && $observation->patrol !== null) {
-                if ($user->isRanger() && $observation->patrol->ranger_id === $user->id) {
-                    return $this->redirectToSignedUrl($evidence);
-                }
-            }
+    private function canAccessObservationEvidence(User $user, Evidence $evidence): bool
+    {
+        $observation = $evidence->observation_id !== null ? $evidence->observation : null;
+
+        return $user->isRanger()
+            && $observation?->patrol !== null
+            && $observation->patrol->ranger_id === $user->id;
+    }
+
+    private function canAccessInvestigationEvidence(User $user, Evidence $evidence): bool
+    {
+        $update = $evidence->update_id !== null ? $evidence->investigationUpdate : null;
+        if (! $user->isRanger() || $update === null) {
+            return false;
         }
 
-        // Parent: Pembaruan Investigasi (internal ranger/admin, citizen dilarang)
-        if ($evidence->update_id !== null) {
-            $update = $evidence->investigationUpdate;
-
-            if ($update !== null) {
-                // Ranger pembuat catatan investigasi
-                if ($user->isRanger() && $update->ranger_id === $user->id) {
-                    return $this->redirectToSignedUrl($evidence);
-                }
-
-                // Ranger lain yang ditugaskan pada kasus insiden tersebut
-                if ($user->isRanger() && $update->incident !== null) {
-                    if ($update->incident->assignments()->where('ranger_id', $user->id)->exists()) {
-                        return $this->redirectToSignedUrl($evidence);
-                    }
-                }
-            }
-        }
-
-        // Jika tidak memenuhi aturan akses di atas, tolak dengan 403 Forbidden
-        abort(403, 'Anda tidak memiliki hak akses untuk melihat bukti ini.');
+        return $update->ranger_id === $user->id
+            || ($update->incident !== null && $update->incident->assignments()->where('ranger_id', $user->id)->exists());
     }
 
     /**

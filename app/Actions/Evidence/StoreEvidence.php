@@ -10,6 +10,7 @@ use App\Models\Observation;
 use App\Models\User;
 use App\Support\ImageProcessor;
 use App\Support\ProcessedImage;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -21,13 +22,7 @@ use Throwable;
 class StoreEvidence
 {
     /**
-     * Menyimpan bukti foto lapangan:
-     * - Memvalidasi pengguna pengunggah
-     * - Idempotent berdasarkan client_uuid
-     * - Memproses EXIF dan kompresi
-     * - Menentukan koordinat dan captured_at
-     * - Mengunggah ke private storage
-     * - Menyimpan metadata ke tabel evidences dengan perlindungan rollback berkas
+     * Menyimpan bukti foto lapangan beserta metadata dan perlindungan rollback berkas.
      *
      * @throws ValidationException
      * @throws Throwable
@@ -41,137 +36,173 @@ class StoreEvidence
         ?float $browserLongitude = null,
         string $fileField = 'photo'
     ): Evidence {
-        // 1. Guard: Pengguna yang mengunggah harus aktif dan tidak dihapus
         if (! $uploader->isUsable()) {
             abort(403, 'Akun pengguna tidak aktif.');
         }
 
-        // 2. Idempotent: Jika client_uuid sudah ada, kembalikan record yang ada tanpa upload ulang
-        if ($clientUuid !== null && trim($clientUuid) !== '') {
-            $existing = Evidence::query()->where('client_uuid', trim($clientUuid))->first();
-            if ($existing !== null) {
-                return $existing;
-            }
+        $existing = $this->findExistingByClientUuid($clientUuid);
+        if ($existing !== null) {
+            return $existing;
         }
 
-        // 3. Proses gambar: Ekstraksi EXIF sebelum kompresi, lalu kompresi via Intervention Image v3
-        /** @var ProcessedImage|null $processed */
-        $processed = null;
+        $processed = $this->processImage($file, $fileField);
 
         try {
-            $processor = new ImageProcessor;
-            $processed = $processor->process($file);
-        } catch (InvalidImageException $e) {
-            throw ValidationException::withMessages([
-                $fileField => 'Berkas gambar tidak valid atau rusak',
-            ]);
-        }
+            [$finalLatitude, $finalLongitude] = $this->resolveCoordinates(
+                $processed,
+                $parent,
+                $browserLatitude,
+                $browserLongitude
+            );
 
-        try {
-            // 4. Tentukan koordinat (urutan: EXIF -> Browser Geolocation -> Koordinat Parent -> Tolak)
-            $finalLatitude = null;
-            $finalLongitude = null;
-
-            if ($processed->latitude !== null && $processed->longitude !== null) {
-                $finalLatitude = $processed->latitude;
-                $finalLongitude = $processed->longitude;
-            } elseif ($browserLatitude !== null && $browserLongitude !== null) {
-                $finalLatitude = (float) $browserLatitude;
-                $finalLongitude = (float) $browserLongitude;
-            } else {
-                // Koordinat dari entitas induk
-                [$parentLat, $parentLon] = $this->resolveParentCoordinates($parent);
-                if ($parentLat !== null && $parentLon !== null) {
-                    $finalLatitude = $parentLat;
-                    $finalLongitude = $parentLon;
-                }
-            }
-
-            $finalCapturedAt = $processed->capturedAt;
-
-            // 6. Siapkan penyimpanan ke private storage (Supabase Storage disk)
             $diskName = config('filesystems.evidence_disk', 's3');
             $disk = Storage::disk($diskName);
+            $filePath = $this->generateStoragePath($processed->extension());
 
-            $year = now()->format('Y');
-            $month = now()->format('m');
-            $randomName = Str::random(40);
-            $extension = $processed->extension();
-            $filePath = "evidences/{$year}/{$month}/{$randomName}.{$extension}";
-
-            $uploadAttempted = false;
+            $this->uploadToPrivateStorage($disk, $diskName, $filePath, $processed->tempPath);
 
             try {
-                $stream = fopen($processed->tempPath, 'r');
-                if ($stream === false) {
-                    throw new RuntimeException('Gagal membaca berkas sementara untuk diunggah.');
-                }
-
-                try {
-                    $uploadAttempted = true;
-                    if (! $disk->put($filePath, $stream, ['visibility' => 'private'])) {
-                        throw new RuntimeException('Gagal menyimpan bukti foto ke storage privat.');
-                    }
-                    $disk->setVisibility($filePath, 'private');
-                    $diskConfig = config("filesystems.disks.{$diskName}", []);
-                    if (($diskConfig['driver'] ?? null) !== 'local' && $disk->getVisibility($filePath) !== 'private') {
-                        throw new RuntimeException('Bukti foto tidak dapat dipastikan tersimpan secara privat.');
-                    }
-                } finally {
-                    if (is_resource($stream)) {
-                        fclose($stream);
-                    }
-                }
-
-                // 7. Simpan record Evidence dalam DB::transaction
-                // Memetakan tepat satu parent sesuai CHECK constraint
-                $incidentId = $parent instanceof Incident ? $parent->id : null;
-                $observationId = $parent instanceof Observation ? $parent->id : null;
-                $updateId = $parent instanceof InvestigationUpdate ? $parent->id : null;
-
-                $evidence = DB::transaction(function () use (
-                    $clientUuid,
-                    $incidentId,
-                    $observationId,
-                    $updateId,
+                return $this->persistEvidenceRecord(
+                    $parent,
                     $uploader,
+                    $clientUuid,
                     $filePath,
                     $processed,
                     $finalLatitude,
-                    $finalLongitude,
-                    $finalCapturedAt
-                ): Evidence {
-                    return Evidence::query()->create([
-                        'client_uuid' => $clientUuid ?: (string) Str::uuid(),
-                        'incident_id' => $incidentId,
-                        'observation_id' => $observationId,
-                        'update_id' => $updateId,
-                        'uploaded_by' => $uploader->id,
-                        'file_path' => $filePath,
-                        'mime_type' => $processed->mimeType,
-                        'file_size' => $processed->fileSize,
-                        'latitude' => $finalLatitude,
-                        'longitude' => $finalLongitude,
-                        'captured_at' => $finalCapturedAt,
-                    ]);
-                });
-
-                return $evidence;
+                    $finalLongitude
+                );
             } catch (Throwable $e) {
-                // Jika insert ke basis data gagal, hapus berkas yang terlanjur diunggah ke storage
-                if ($uploadAttempted) {
-                    try {
-                        $disk->delete($filePath);
-                    } catch (Throwable) {
-                        // Abaikan kesalahan penghapusan storage agar exception utama terlempar
-                    }
-                }
+                $this->rollbackUploadedFile($disk, $filePath);
 
                 throw $e;
             }
         } finally {
-            // Selalu bersihkan berkas sementara lokal
             $processed->cleanup();
+        }
+    }
+
+    private function findExistingByClientUuid(?string $clientUuid): ?Evidence
+    {
+        if ($clientUuid === null || trim($clientUuid) === '') {
+            return null;
+        }
+
+        return Evidence::query()->where('client_uuid', trim($clientUuid))->first();
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    private function processImage(UploadedFile $file, string $fileField): ProcessedImage
+    {
+        try {
+            return (new ImageProcessor)->process($file);
+        } catch (InvalidImageException) {
+            throw ValidationException::withMessages([
+                $fileField => 'Berkas gambar tidak valid atau rusak',
+            ]);
+        }
+    }
+
+    /**
+     * Tentukan koordinat dengan urutan prioritas: EXIF -> Browser Geolocation -> Entitas Induk.
+     *
+     * @return array{0: ?float, 1: ?float}
+     */
+    private function resolveCoordinates(
+        ProcessedImage $processed,
+        Incident|Observation|InvestigationUpdate $parent,
+        ?float $browserLatitude,
+        ?float $browserLongitude
+    ): array {
+        if ($processed->latitude !== null && $processed->longitude !== null) {
+            return [$processed->latitude, $processed->longitude];
+        }
+
+        if ($browserLatitude !== null && $browserLongitude !== null) {
+            return [(float) $browserLatitude, (float) $browserLongitude];
+        }
+
+        return $this->resolveParentCoordinates($parent);
+    }
+
+    private function generateStoragePath(string $extension): string
+    {
+        $year = now()->format('Y');
+        $month = now()->format('m');
+        $randomName = Str::random(40);
+
+        return "evidences/{$year}/{$month}/{$randomName}.{$extension}";
+    }
+
+    private function uploadToPrivateStorage(
+        Filesystem $disk,
+        string $diskName,
+        string $filePath,
+        string $tempPath
+    ): void {
+        $stream = fopen($tempPath, 'r');
+        if ($stream === false) {
+            throw new RuntimeException('Gagal membaca berkas sementara untuk diunggah.');
+        }
+
+        try {
+            if (! $disk->put($filePath, $stream, ['visibility' => 'private'])) {
+                throw new RuntimeException('Gagal menyimpan bukti foto ke storage privat.');
+            }
+
+            $disk->setVisibility($filePath, 'private');
+            $diskConfig = config("filesystems.disks.{$diskName}", []);
+            if (($diskConfig['driver'] ?? null) !== 'local' && $disk->getVisibility($filePath) !== 'private') {
+                throw new RuntimeException('Bukti foto tidak dapat dipastikan tersimpan secara privat.');
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+    }
+
+    private function persistEvidenceRecord(
+        Incident|Observation|InvestigationUpdate $parent,
+        User $uploader,
+        ?string $clientUuid,
+        string $filePath,
+        ProcessedImage $processed,
+        ?float $latitude,
+        ?float $longitude
+    ): Evidence {
+        return DB::transaction(function () use (
+            $parent,
+            $uploader,
+            $clientUuid,
+            $filePath,
+            $processed,
+            $latitude,
+            $longitude
+        ): Evidence {
+            return Evidence::query()->create([
+                'client_uuid' => $clientUuid ?: (string) Str::uuid(),
+                'incident_id' => $parent instanceof Incident ? $parent->id : null,
+                'observation_id' => $parent instanceof Observation ? $parent->id : null,
+                'update_id' => $parent instanceof InvestigationUpdate ? $parent->id : null,
+                'uploaded_by' => $uploader->id,
+                'file_path' => $filePath,
+                'mime_type' => $processed->mimeType,
+                'file_size' => $processed->fileSize,
+                'latitude' => $latitude,
+                'longitude' => $longitude,
+                'captured_at' => $processed->capturedAt,
+            ]);
+        });
+    }
+
+    private function rollbackUploadedFile(Filesystem $disk, string $filePath): void
+    {
+        try {
+            $disk->delete($filePath);
+        } catch (Throwable) {
+            // Abaikan kesalahan penghapusan storage agar exception utama terlempar
         }
     }
 
