@@ -20,73 +20,148 @@ class RecordPatrolTrack
      */
     public function handle(User $ranger, int $patrolId, array $points): Collection
     {
-        abort_unless($ranger->isRanger() && $ranger->isUsable(), 403);
+        $this->authorizeRanger($ranger);
 
         return DB::transaction(function () use ($ranger, $patrolId, $points): Collection {
-            $lockedRanger = User::withTrashed()->whereKey($ranger->id)->lockForUpdate()->firstOrFail();
-            abort_unless($lockedRanger->isRanger() && $lockedRanger->isUsable(), 403);
-
-            $patrol = $lockedRanger->patrols()->whereKey($patrolId)->lockForUpdate()->firstOrFail();
-
-            if ($patrol->status !== PatrolStatus::InProgress) {
-                throw new PatrolConflict('Titik rute hanya dapat dicatat saat patroli berstatus sedang berlangsung.');
-            }
-
-            // Sort incoming points chronologically
-            usort($points, function (array $a, array $b): int {
-                $timeA = isset($a['recorded_at']) ? strtotime((string) $a['recorded_at']) : 0;
-                $timeB = isset($b['recorded_at']) ? strtotime((string) $b['recorded_at']) : 0;
-
-                return $timeA <=> $timeB;
-            });
-
-            $lastTrack = $patrol->tracks()->orderByDesc('recorded_at')->orderByDesc('id')->first();
-            $accumulatedDistanceKm = 0.0;
-            $results = collect();
-
-            foreach ($points as $point) {
-                $clientUuid = (string) $point['client_uuid'];
-
-                // Idempotent: check if track with same client_uuid already exists
-                $existing = PatrolTrack::where('client_uuid', $clientUuid)->first();
-                if ($existing) {
-                    $results->push($existing);
-
-                    continue;
-                }
-
-                $recordedAt = isset($point['recorded_at']) && $point['recorded_at'] !== null
-                    ? CarbonImmutable::parse($point['recorded_at'], 'UTC')
-                    : now('UTC');
-
-                $newTrack = $patrol->tracks()->create([
-                    'client_uuid' => $clientUuid,
-                    'latitude' => $point['latitude'],
-                    'longitude' => $point['longitude'],
-                    'recorded_at' => $recordedAt,
-                ]);
-
-                if ($lastTrack) {
-                    $accumulatedDistanceKm += $this->calculateHaversineDistance(
-                        (float) $lastTrack->latitude,
-                        (float) $lastTrack->longitude,
-                        (float) $newTrack->latitude,
-                        (float) $newTrack->longitude
-                    );
-                }
-
-                $lastTrack = $newTrack;
-                $results->push($newTrack);
-            }
-
-            if ($accumulatedDistanceKm > 0) {
-                $currentDistance = (float) ($patrol->total_distance_km ?? 0.0);
-                $patrol->total_distance_km = round($currentDistance + $accumulatedDistanceKm, 3);
-                $patrol->save();
-            }
-
-            return $results;
+            return $this->recordTracks($ranger, $patrolId, $points);
         }, 3);
+    }
+
+    private function authorizeRanger(User $ranger): void
+    {
+        abort_unless($ranger->isRanger() && $ranger->isUsable(), 403);
+    }
+
+    /**
+     * @param  array<int, array{client_uuid: string, latitude: float|string, longitude: float|string, recorded_at?: string|CarbonImmutable|null}>  $points
+     * @return Collection<int, PatrolTrack>
+     */
+    private function recordTracks(User $ranger, int $patrolId, array $points): Collection
+    {
+        $lockedRanger = $this->lockRanger($ranger);
+        $patrol = $this->lockPatrol($lockedRanger, $patrolId);
+        $this->validatePatrolStatus($patrol);
+
+        $sortedPoints = $this->sortPointsChronologically($points);
+        $lastTrack = $this->getLastTrack($patrol);
+
+        [$results, $accumulatedDistance] = $this->processTrackPoints($patrol, $sortedPoints, $lastTrack);
+
+        $this->updatePatrolDistance($patrol, $accumulatedDistance);
+
+        return $results;
+    }
+
+    private function lockRanger(User $ranger): User
+    {
+        $lockedRanger = User::withTrashed()->whereKey($ranger->id)->lockForUpdate()->firstOrFail();
+        abort_unless($lockedRanger->isRanger() && $lockedRanger->isUsable(), 403);
+
+        return $lockedRanger;
+    }
+
+    private function lockPatrol(User $lockedRanger, int $patrolId)
+    {
+        return $lockedRanger->patrols()->whereKey($patrolId)->lockForUpdate()->firstOrFail();
+    }
+
+    private function validatePatrolStatus($patrol): void
+    {
+        if ($patrol->status !== PatrolStatus::InProgress) {
+            throw new PatrolConflict('Titik rute hanya dapat dicatat saat patroli berstatus sedang berlangsung.');
+        }
+    }
+
+    /**
+     * @param  array<int, array{client_uuid: string, latitude: float|string, longitude: float|string, recorded_at?: string|CarbonImmutable|null}>  $points
+     * @return array<int, array{client_uuid: string, latitude: float|string, longitude: float|string, recorded_at?: string|CarbonImmutable|null}>
+     */
+    private function sortPointsChronologically(array $points): array
+    {
+        usort($points, function (array $a, array $b): int {
+            $timeA = isset($a['recorded_at']) ? strtotime((string) $a['recorded_at']) : 0;
+            $timeB = isset($b['recorded_at']) ? strtotime((string) $b['recorded_at']) : 0;
+
+            return $timeA <=> $timeB;
+        });
+
+        return $points;
+    }
+
+    private function getLastTrack($patrol): ?PatrolTrack
+    {
+        return $patrol->tracks()->orderByDesc('recorded_at')->orderByDesc('id')->first();
+    }
+
+    /**
+     * @param  array<int, array{client_uuid: string, latitude: float|string, longitude: float|string, recorded_at?: string|CarbonImmutable|null}>  $sortedPoints
+     * @return array{0: Collection<int, PatrolTrack>, 1: float}
+     */
+    private function processTrackPoints($patrol, array $sortedPoints, ?PatrolTrack $lastTrack): array
+    {
+        $accumulatedDistanceKm = 0.0;
+        $results = collect();
+
+        foreach ($sortedPoints as $point) {
+            $existing = $this->findExistingTrack($point['client_uuid']);
+
+            if ($existing) {
+                $results->push($existing);
+                continue;
+            }
+
+            $newTrack = $this->createTrackPoint($patrol, $point);
+
+            if ($lastTrack) {
+                $accumulatedDistanceKm += $this->calculateDistanceBetween($lastTrack, $newTrack);
+            }
+
+            $lastTrack = $newTrack;
+            $results->push($newTrack);
+        }
+
+        return [$results, $accumulatedDistanceKm];
+    }
+
+    private function findExistingTrack(string $clientUuid): ?PatrolTrack
+    {
+        return PatrolTrack::where('client_uuid', $clientUuid)->first();
+    }
+
+    /**
+     * @param  array{client_uuid: string, latitude: float|string, longitude: float|string, recorded_at?: string|CarbonImmutable|null}  $point
+     */
+    private function createTrackPoint($patrol, array $point): PatrolTrack
+    {
+        $recordedAt = isset($point['recorded_at']) && $point['recorded_at'] !== null
+            ? CarbonImmutable::parse($point['recorded_at'], 'UTC')
+            : now('UTC');
+
+        return $patrol->tracks()->create([
+            'client_uuid' => $point['client_uuid'],
+            'latitude' => $point['latitude'],
+            'longitude' => $point['longitude'],
+            'recorded_at' => $recordedAt,
+        ]);
+    }
+
+    private function calculateDistanceBetween(PatrolTrack $from, PatrolTrack $to): float
+    {
+        return $this->calculateHaversineDistance(
+            (float) $from->latitude,
+            (float) $from->longitude,
+            (float) $to->latitude,
+            (float) $to->longitude
+        );
+    }
+
+    private function updatePatrolDistance($patrol, float $accumulatedDistanceKm): void
+    {
+        if ($accumulatedDistanceKm > 0) {
+            $currentDistance = (float) ($patrol->total_distance_km ?? 0.0);
+            $patrol->total_distance_km = round($currentDistance + $accumulatedDistanceKm, 3);
+            $patrol->save();
+        }
     }
 
     /**
