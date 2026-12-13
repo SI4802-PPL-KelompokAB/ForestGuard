@@ -172,26 +172,47 @@ class StoreEvidence
         string $tempPath,
         bool &$uploadAttempted
     ): void {
+        $stream = $this->openTempFile($tempPath);
+
+        try {
+            $uploadAttempted = true;
+            $this->putFileToStorage($disk, $filePath, $stream);
+            $this->enforcePrivateVisibility($disk, $diskName, $filePath);
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+    }
+
+    private function openTempFile(string $tempPath)
+    {
         $stream = fopen($tempPath, 'r');
         if ($stream === false) {
             throw new RuntimeException('Gagal membaca berkas sementara untuk diunggah.');
         }
 
-        try {
-            $uploadAttempted = true;
-            if (! $disk->put($filePath, $stream, ['visibility' => 'private'])) {
-                throw new RuntimeException('Gagal menyimpan bukti foto ke storage privat.');
-            }
+        return $stream;
+    }
 
-            $disk->setVisibility($filePath, 'private');
-            $diskConfig = config("filesystems.disks.{$diskName}", []);
-            if (($diskConfig['driver'] ?? null) !== 'local' && $disk->getVisibility($filePath) !== 'private') {
-                throw new RuntimeException('Bukti foto tidak dapat dipastikan tersimpan secara privat.');
-            }
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
+    private function putFileToStorage(Filesystem $disk, string $filePath, $stream): void
+    {
+        if (! $disk->put($filePath, $stream, ['visibility' => 'private'])) {
+            throw new RuntimeException('Gagal menyimpan bukti foto ke storage privat.');
+        }
+    }
+
+    private function enforcePrivateVisibility(Filesystem $disk, string $diskName, string $filePath): void
+    {
+        $disk->setVisibility($filePath, 'private');
+        
+        $diskConfig = config("filesystems.disks.{$diskName}", []);
+        if (($diskConfig['driver'] ?? null) === 'local') {
+            return;
+        }
+        
+        if ($disk->getVisibility($filePath) !== 'private') {
+            throw new RuntimeException('Bukti foto tidak dapat dipastikan tersimpan secara privat.');
         }
     }
 
@@ -204,7 +225,7 @@ class StoreEvidence
         ?float $latitude,
         ?float $longitude
     ): Evidence {
-        return DB::transaction(function () use (
+        return DB::transaction(fn () => $this->createEvidenceRecord(
             $parent,
             $uploader,
             $clientUuid,
@@ -212,21 +233,31 @@ class StoreEvidence
             $processed,
             $latitude,
             $longitude
-        ): Evidence {
-            return Evidence::query()->create([
-                'client_uuid' => $clientUuid ?: (string) Str::uuid(),
-                'incident_id' => $parent instanceof Incident ? $parent->id : null,
-                'observation_id' => $parent instanceof Observation ? $parent->id : null,
-                'update_id' => $parent instanceof InvestigationUpdate ? $parent->id : null,
-                'uploaded_by' => $uploader->id,
-                'file_path' => $filePath,
-                'mime_type' => $processed->mimeType,
-                'file_size' => $processed->fileSize,
-                'latitude' => $latitude,
-                'longitude' => $longitude,
-                'captured_at' => $processed->capturedAt,
-            ]);
-        });
+        ));
+    }
+
+    private function createEvidenceRecord(
+        Incident|Observation|InvestigationUpdate $parent,
+        User $uploader,
+        ?string $clientUuid,
+        string $filePath,
+        ProcessedImage $processed,
+        ?float $latitude,
+        ?float $longitude
+    ): Evidence {
+        return Evidence::query()->create([
+            'client_uuid' => $clientUuid ?: (string) Str::uuid(),
+            'incident_id' => $parent instanceof Incident ? $parent->id : null,
+            'observation_id' => $parent instanceof Observation ? $parent->id : null,
+            'update_id' => $parent instanceof InvestigationUpdate ? $parent->id : null,
+            'uploaded_by' => $uploader->id,
+            'file_path' => $filePath,
+            'mime_type' => $processed->mimeType,
+            'file_size' => $processed->fileSize,
+            'latitude' => $latitude,
+            'longitude' => $longitude,
+            'captured_at' => $processed->capturedAt,
+        ]);
     }
 
     private function rollbackUploadedFile(Filesystem $disk, string $filePath): void
