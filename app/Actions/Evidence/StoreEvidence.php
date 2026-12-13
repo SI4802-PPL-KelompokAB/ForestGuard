@@ -245,19 +245,62 @@ class StoreEvidence
         ?float $latitude,
         ?float $longitude
     ): Evidence {
-        return Evidence::query()->create([
+        return Evidence::query()->create($this->buildEvidenceAttributes(
+            $parent,
+            $uploader,
+            $clientUuid,
+            $filePath,
+            $processed,
+            $latitude,
+            $longitude
+        ));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildEvidenceAttributes(
+        Incident|Observation|InvestigationUpdate $parent,
+        User $uploader,
+        ?string $clientUuid,
+        string $filePath,
+        ProcessedImage $processed,
+        ?float $latitude,
+        ?float $longitude
+    ): array {
+        return [
             'client_uuid' => $clientUuid ?: (string) Str::uuid(),
-            'incident_id' => $parent instanceof Incident ? $parent->id : null,
-            'observation_id' => $parent instanceof Observation ? $parent->id : null,
-            'update_id' => $parent instanceof InvestigationUpdate ? $parent->id : null,
+            ...$this->resolveParentRelationships($parent),
             'uploaded_by' => $uploader->id,
             'file_path' => $filePath,
-            'mime_type' => $processed->mimeType,
-            'file_size' => $processed->fileSize,
+            ...$this->buildFileMetadata($processed),
             'latitude' => $latitude,
             'longitude' => $longitude,
             'captured_at' => $processed->capturedAt,
-        ]);
+        ];
+    }
+
+    /**
+     * @return array{incident_id: ?int, observation_id: ?int, update_id: ?int}
+     */
+    private function resolveParentRelationships(Incident|Observation|InvestigationUpdate $parent): array
+    {
+        return [
+            'incident_id' => $parent instanceof Incident ? $parent->id : null,
+            'observation_id' => $parent instanceof Observation ? $parent->id : null,
+            'update_id' => $parent instanceof InvestigationUpdate ? $parent->id : null,
+        ];
+    }
+
+    /**
+     * @return array{mime_type: string, file_size: int}
+     */
+    private function buildFileMetadata(ProcessedImage $processed): array
+    {
+        return [
+            'mime_type' => $processed->mimeType,
+            'file_size' => $processed->fileSize,
+        ];
     }
 
     private function rollbackUploadedFile(Filesystem $disk, string $filePath): void
