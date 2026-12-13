@@ -103,43 +103,89 @@ class HomeController extends Controller
     private function mapIncidentTimeline(Incident $incident, Collection $normalStatuses): array
     {
         $isRejected = $incident->caseStatus?->name === 'Rejected';
-        $currentIndex = $normalStatuses->search(
-            fn (CaseStatus $status): bool => $status->id === $incident->case_status_id
-        );
-        $currentStatusSequence = $currentIndex === false
-            ? null
-            : $normalStatuses->get($currentIndex)?->sequence;
+        $currentIndex = $this->findCurrentStatusIndex($incident, $normalStatuses);
+        $currentStatusSequence = $this->getCurrentStatusSequence($currentIndex, $normalStatuses);
+        $rejectionPreviousSequence = $this->getRejectionPreviousSequence($isRejected, $incident, $normalStatuses);
 
-        $rejectionHistory = $isRejected
-            ? $incident->statusHistories->firstWhere('to_status_id', $incident->case_status_id)
-            : null;
-        $rejectionPreviousSequence = $rejectionHistory
-            ? $normalStatuses->firstWhere('id', $rejectionHistory->from_status_id)?->sequence
-            : null;
-
-        $steps = $normalStatuses->map(function (CaseStatus $status) use ($currentStatusSequence, $isRejected, $rejectionPreviousSequence): array {
-            $state = match (true) {
-                $isRejected && $rejectionPreviousSequence !== null && $status->sequence <= $rejectionPreviousSequence => 'complete',
-                $isRejected => 'upcoming',
-                $currentStatusSequence !== null && $status->sequence < $currentStatusSequence => 'complete',
-                $currentStatusSequence !== null && $status->sequence === $currentStatusSequence => 'current',
-                default => 'upcoming',
-            };
-
-            return [
-                'name' => $status->name,
-                'state' => $state,
-            ];
-        });
+        $steps = $this->buildStatusSteps($normalStatuses, $currentStatusSequence, $isRejected, $rejectionPreviousSequence);
+        $nextStatus = $this->getNextStatusName($isRejected, $currentIndex, $normalStatuses);
 
         return [
             'incident' => $incident,
             'steps' => $steps,
             'isRejected' => $isRejected,
             'currentStatus' => $incident->caseStatus?->name ?? 'Unknown',
-            'nextStatus' => ! $isRejected && $currentIndex !== false
-                ? $normalStatuses->get($currentIndex + 1)?->name
-                : null,
+            'nextStatus' => $nextStatus,
         ];
+    }
+
+    private function findCurrentStatusIndex(Incident $incident, Collection $normalStatuses): bool|int
+    {
+        return $normalStatuses->search(
+            fn (CaseStatus $status): bool => $status->id === $incident->case_status_id
+        );
+    }
+
+    private function getCurrentStatusSequence(bool|int $currentIndex, Collection $normalStatuses): ?int
+    {
+        if ($currentIndex === false) {
+            return null;
+        }
+
+        return $normalStatuses->get($currentIndex)?->sequence;
+    }
+
+    private function getRejectionPreviousSequence(bool $isRejected, Incident $incident, Collection $normalStatuses): ?int
+    {
+        if (!$isRejected) {
+            return null;
+        }
+
+        $rejectionHistory = $incident->statusHistories->firstWhere('to_status_id', $incident->case_status_id);
+        if (!$rejectionHistory) {
+            return null;
+        }
+
+        return $normalStatuses->firstWhere('id', $rejectionHistory->from_status_id)?->sequence;
+    }
+
+    private function buildStatusSteps(
+        Collection $normalStatuses,
+        ?int $currentStatusSequence,
+        bool $isRejected,
+        ?int $rejectionPreviousSequence
+    ): Collection {
+        return $normalStatuses->map(function (CaseStatus $status) use ($currentStatusSequence, $isRejected, $rejectionPreviousSequence): array {
+            $state = $this->determineStatusState($status, $currentStatusSequence, $isRejected, $rejectionPreviousSequence);
+
+            return [
+                'name' => $status->name,
+                'state' => $state,
+            ];
+        });
+    }
+
+    private function determineStatusState(
+        CaseStatus $status,
+        ?int $currentStatusSequence,
+        bool $isRejected,
+        ?int $rejectionPreviousSequence
+    ): string {
+        return match (true) {
+            $isRejected && $rejectionPreviousSequence !== null && $status->sequence <= $rejectionPreviousSequence => 'complete',
+            $isRejected => 'upcoming',
+            $currentStatusSequence !== null && $status->sequence < $currentStatusSequence => 'complete',
+            $currentStatusSequence !== null && $status->sequence === $currentStatusSequence => 'current',
+            default => 'upcoming',
+        };
+    }
+
+    private function getNextStatusName(bool $isRejected, bool|int $currentIndex, Collection $normalStatuses): ?string
+    {
+        if ($isRejected || $currentIndex === false) {
+            return null;
+        }
+
+        return $normalStatuses->get($currentIndex + 1)?->name;
     }
 }

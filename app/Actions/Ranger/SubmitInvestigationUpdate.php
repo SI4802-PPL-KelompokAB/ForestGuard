@@ -26,15 +26,14 @@ class SubmitInvestigationUpdate
 
     public function handle(User $ranger, Incident $incident, array $data, ?UploadedFile $photo = null): InvestigationUpdate
     {
-        abort_unless($ranger->isRanger() && $ranger->isUsable(), 403, 'Hanya Ranger aktif yang dapat memperbarui investigasi.');
+        $this->authorizeRanger($ranger);
 
         $evidence = null;
 
         try {
             return DB::transaction(function () use ($ranger, $incident, $data, $photo, &$evidence): InvestigationUpdate {
                 $locked = $this->lockAndAuthorizeIncident($ranger, $incident);
-
-                $existing = InvestigationUpdate::where('client_uuid', $data['client_uuid'])->first();
+                $existing = $this->checkIdempotency($data['client_uuid']);
                 if ($existing) {
                     return $existing;
                 }
@@ -42,24 +41,10 @@ class SubmitInvestigationUpdate
                 $target = $this->resolveAndValidateTargetStatus($locked->caseStatus, $data['handling_status_id']);
                 $note = $this->validateNote($data['note']);
 
-                $update = InvestigationUpdate::create([
-                    'client_uuid' => $data['client_uuid'],
-                    'incident_id' => $locked->id,
-                    'ranger_id' => $ranger->id,
-                    'note' => $note,
-                    'handling_status_id' => $target->id,
-                ]);
+                $update = $this->createInvestigationUpdate($locked, $ranger, $data, $target, $note);
 
                 if ($photo) {
-                    $evidence = $this->storeEvidence->handle(
-                        $update,
-                        $photo,
-                        $ranger,
-                        (string) $data['client_uuid'],
-                        null,
-                        null,
-                        'photo'
-                    );
+                    $evidence = $this->storeUpdateEvidence($update, $photo, $ranger, $data['client_uuid']);
                 }
 
                 $this->syncIncidentStatusIfChanged($locked, $locked->caseStatus, $target, $ranger, $note);
@@ -72,6 +57,45 @@ class SubmitInvestigationUpdate
 
             throw $exception;
         }
+    }
+
+    private function authorizeRanger(User $ranger): void
+    {
+        abort_unless($ranger->isRanger() && $ranger->isUsable(), 403, 'Hanya Ranger aktif yang dapat memperbarui investigasi.');
+    }
+
+    private function checkIdempotency(string $clientUuid): ?InvestigationUpdate
+    {
+        return InvestigationUpdate::where('client_uuid', $clientUuid)->first();
+    }
+
+    private function createInvestigationUpdate(
+        Incident $locked,
+        User $ranger,
+        array $data,
+        CaseStatus $target,
+        string $note
+    ): InvestigationUpdate {
+        return InvestigationUpdate::create([
+            'client_uuid' => $data['client_uuid'],
+            'incident_id' => $locked->id,
+            'ranger_id' => $ranger->id,
+            'note' => $note,
+            'handling_status_id' => $target->id,
+        ]);
+    }
+
+    private function storeUpdateEvidence(InvestigationUpdate $update, UploadedFile $photo, User $ranger, string $clientUuid): Evidence
+    {
+        return $this->storeEvidence->handle(
+            $update,
+            $photo,
+            $ranger,
+            $clientUuid,
+            null,
+            null,
+            'photo'
+        );
     }
 
     private function lockAndAuthorizeIncident(User $ranger, Incident $incident): Incident

@@ -22,13 +22,7 @@ class RiskLevelController extends Controller
         $status = $request->string('status')->toString();
         $q = $request->string('q')->trim()->toString();
 
-        $riskLevels = RiskLevel::query()
-            ->when($status === 'aktif', fn ($query) => $query->where('is_active', true))
-            ->when($status === 'nonaktif', fn ($query) => $query->where('is_active', false))
-            ->when($q !== '', function ($query) use ($q): void {
-                $like = '%'.addcslashes($q, '%_\\').'%';
-                $query->where('name', 'like', $like);
-            })
+        $riskLevels = $this->buildRiskLevelQuery($status, $q)
             ->withCount('incidents')
             ->orderBy('sort_order')
             ->orderBy('id')
@@ -40,6 +34,33 @@ class RiskLevelController extends Controller
             'status' => $status,
             'q' => $q,
         ]);
+    }
+
+    private function buildRiskLevelQuery(string $status, string $q): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = RiskLevel::query();
+
+        $this->applyStatusFilter($query, $status);
+        $this->applySearchFilter($query, $q);
+
+        return $query;
+    }
+
+    private function applyStatusFilter(\Illuminate\Database\Eloquent\Builder $query, string $status): void
+    {
+        match ($status) {
+            'aktif' => $query->where('is_active', true),
+            'nonaktif' => $query->where('is_active', false),
+            default => null,
+        };
+    }
+
+    private function applySearchFilter(\Illuminate\Database\Eloquent\Builder $query, string $q): void
+    {
+        if ($q !== '') {
+            $like = '%'.addcslashes($q, '%_\\').'%';
+            $query->where('name', 'like', $like);
+        }
     }
 
     public function create(): View

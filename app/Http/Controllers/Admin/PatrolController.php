@@ -28,30 +28,8 @@ class PatrolController extends Controller
         );
         $search = $request->string('q')->trim()->toString();
 
-        $patrolsQuery = Patrol::with(['ranger', 'forestArea'])
-            ->withCount(['patrolCheckpoints', 'observations']);
-
-        if ($statusFilter !== null) {
-            $patrolsQuery->where('status', $statusFilter->value);
-        }
-
-        if ($forestAreaFilter > 0) {
-            $patrolsQuery->where('forest_area_id', $forestAreaFilter);
-        }
-
-        if ($search !== '') {
-            $patrolsQuery->where(function ($query) use ($search): void {
-                $query->where('code', 'like', '%'.$search.'%')
-                    ->orWhereHas('ranger', fn ($rangerQuery) => $rangerQuery->where('name', 'like', '%'.$search.'%'))
-                    ->orWhereHas('forestArea', fn ($areaQuery) => $areaQuery->where('name', 'like', '%'.$search.'%'));
-            });
-        }
-
-        if ($statusFilter === PatrolStatus::Completed) {
-            $patrolsQuery->orderByDesc('ended_at')->orderByDesc('id');
-        } else {
-            $patrolsQuery->orderByDesc('id');
-        }
+        $patrolsQuery = $this->buildPatrolQuery($statusFilter, $forestAreaFilter, $search);
+        $this->applySorting($patrolsQuery, $statusFilter);
 
         return view('admin.patrols.index', [
             'patrols' => $patrolsQuery->paginate(15)->withQueryString(),
@@ -62,6 +40,38 @@ class PatrolController extends Controller
             'areas' => ForestArea::orderBy('name')->orderBy('id')->get(),
             'checkpoints' => Checkpoint::where('forest_area_id', $request->old('forest_area_id'))->whereHas('forestArea')->orderBy('code')->orderBy('id')->get(),
         ]);
+    }
+
+    private function buildPatrolQuery(?PatrolStatus $statusFilter, int $forestAreaFilter, string $search): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = Patrol::with(['ranger', 'forestArea'])->withCount(['patrolCheckpoints', 'observations']);
+
+        if ($statusFilter !== null) {
+            $query->where('status', $statusFilter->value);
+        }
+
+        if ($forestAreaFilter > 0) {
+            $query->where('forest_area_id', $forestAreaFilter);
+        }
+
+        if ($search !== '') {
+            $query->where(function ($query) use ($search): void {
+                $query->where('code', 'like', '%'.$search.'%')
+                    ->orWhereHas('ranger', fn ($rangerQuery) => $rangerQuery->where('name', 'like', '%'.$search.'%'))
+                    ->orWhereHas('forestArea', fn ($areaQuery) => $areaQuery->where('name', 'like', '%'.$search.'%'));
+            });
+        }
+
+        return $query;
+    }
+
+    private function applySorting(\Illuminate\Database\Eloquent\Builder $query, ?PatrolStatus $statusFilter): void
+    {
+        if ($statusFilter === PatrolStatus::Completed) {
+            $query->orderByDesc('ended_at')->orderByDesc('id');
+        } else {
+            $query->orderByDesc('id');
+        }
     }
 
     public function checkpoints(ForestArea $area): JsonResponse
