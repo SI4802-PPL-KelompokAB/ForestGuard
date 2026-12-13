@@ -20,22 +20,10 @@ class IncidentClusteringService
      */
     public function cluster(array $incidentIds = [], ?float $radiusKm = null): array
     {
-        $radiusKm ??= (float) config('incident_clustering.radius_km', 5.0);
-        if ($radiusKm <= 0) {
-            throw new InvalidArgumentException('Radius clustering harus lebih besar dari 0 km.');
-        }
+        $radiusKm = $this->resolveClusterRadius($radiusKm);
 
         return $this->withRevisionLock(function () use ($incidentIds, $radiusKm): array {
-            $incidents = Incident::query()
-                ->when($incidentIds !== [], fn ($query) => $query->whereIn('id', $incidentIds))
-                ->where('cluster_manually_managed', false)
-                ->whereNotNull('latitude')
-                ->whereNotNull('longitude')
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get()
-                ->filter(fn (Incident $incident): bool => $this->hasValidCoordinates($incident))
-                ->values();
+            $incidents = $this->fetchClusterableIncidents($incidentIds);
 
             if ($incidents->isEmpty()) {
                 return [];
@@ -43,16 +31,57 @@ class IncidentClusteringService
 
             $this->removeExistingMemberships($incidents->modelKeys());
 
-            $groups = $this->buildGroups($incidents, $radiusKm);
-            $clusters = [];
-            foreach ($groups as $group) {
-                $clusters[] = $this->storeCluster($group, $radiusKm);
-            }
+            $clusters = $this->buildAndStoreClusters($incidents, $radiusKm);
 
             $this->advanceRevision();
 
             return $clusters;
         });
+    }
+
+    private function resolveClusterRadius(?float $radiusKm): float
+    {
+        $radiusKm ??= (float) config('incident_clustering.radius_km', 5.0);
+
+        if ($radiusKm <= 0) {
+            throw new InvalidArgumentException('Radius clustering harus lebih besar dari 0 km.');
+        }
+
+        return $radiusKm;
+    }
+
+    /**
+     * @param  list<int>  $incidentIds
+     * @return Collection<int, Incident>
+     */
+    private function fetchClusterableIncidents(array $incidentIds): Collection
+    {
+        return Incident::query()
+            ->when($incidentIds !== [], fn ($query) => $query->whereIn('id', $incidentIds))
+            ->where('cluster_manually_managed', false)
+            ->whereNotNull('latitude')
+            ->whereNotNull('longitude')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->filter(fn (Incident $incident): bool => $this->hasValidCoordinates($incident))
+            ->values();
+    }
+
+    /**
+     * @param  Collection<int, Incident>  $incidents
+     * @return list<IncidentCluster>
+     */
+    private function buildAndStoreClusters(Collection $incidents, float $radiusKm): array
+    {
+        $groups = $this->buildGroups($incidents, $radiusKm);
+        $clusters = [];
+
+        foreach ($groups as $group) {
+            $clusters[] = $this->storeCluster($group, $radiusKm);
+        }
+
+        return $clusters;
     }
 
     public function revision(): int
@@ -138,58 +167,114 @@ class IncidentClusteringService
         $groups = [];
 
         while ($remaining !== []) {
-            $seed = array_shift($remaining);
-            $group = [$seed];
-            $changed = true;
-
-            while ($changed) {
-                $changed = false;
-                $centroid = $this->centroid($group);
-
-                foreach ($remaining as $index => $candidate) {
-                    if ($this->distanceKm(
-                        $centroid['latitude'],
-                        $centroid['longitude'],
-                        (float) $candidate->latitude,
-                        (float) $candidate->longitude,
-                    ) <= $radiusKm) {
-                        $group[] = $candidate;
-                        unset($remaining[$index]);
-                        $changed = true;
-                    }
-                }
-
-                $remaining = array_values($remaining);
-            }
-
+            $group = $this->buildSingleGroup($remaining, $radiusKm);
             $groups[] = $group;
         }
 
         return $groups;
     }
 
+    /**
+     * Build a single group by expanding from a seed incident.
+     *
+     * @param  list<Incident>  $remaining  Remaining incidents, modified in place
+     * @return list<Incident>
+     */
+    private function buildSingleGroup(array &$remaining, float $radiusKm): array
+    {
+        $seed = array_shift($remaining);
+        $group = [$seed];
+        $changed = true;
+
+        while ($changed) {
+            $changed = $this->expandGroup($group, $remaining, $radiusKm);
+            $remaining = array_values($remaining);
+        }
+
+        return $group;
+    }
+
+    /**
+     * Expand group by adding nearby candidates from remaining incidents.
+     *
+     * @param  list<Incident>  $group  Modified in place
+     * @param  list<Incident>  $remaining  Modified in place
+     */
+    private function expandGroup(array &$group, array &$remaining, float $radiusKm): bool
+    {
+        $centroid = $this->centroid($group);
+        $changed = false;
+
+        foreach ($remaining as $index => $candidate) {
+            if ($this->isWithinRadius($centroid, $candidate, $radiusKm)) {
+                $group[] = $candidate;
+                unset($remaining[$index]);
+                $changed = true;
+            }
+        }
+
+        return $changed;
+    }
+
+    /**
+     * @param  array{latitude: float, longitude: float}  $centroid
+     */
+    private function isWithinRadius(array $centroid, Incident $candidate, float $radiusKm): bool
+    {
+        return $this->distanceKm(
+            $centroid['latitude'],
+            $centroid['longitude'],
+            (float) $candidate->latitude,
+            (float) $candidate->longitude,
+        ) <= $radiusKm;
+    }
+
     /** @param list<Incident> $group */
     private function storeCluster(array $group, float $radiusKm): IncidentCluster
     {
-        $incidentIds = collect($group)->pluck('id')->sort()->values()->all();
+        $incidentIds = $this->extractSortedIncidentIds($group);
         $centroid = $this->centroid($group);
-        $fingerprint = hash('sha256', implode(',', $incidentIds).'|'.$radiusKm);
+        $fingerprint = $this->generateFingerprint($incidentIds, $radiusKm);
 
-        $cluster = IncidentCluster::query()->updateOrCreate(
+        $cluster = $this->upsertCluster($fingerprint, $centroid, count($group), $radiusKm);
+        $cluster->incidents()->sync($incidentIds);
+
+        return $cluster->load('incidents');
+    }
+
+    /**
+     * @param  list<Incident>  $group
+     * @return list<int>
+     */
+    private function extractSortedIncidentIds(array $group): array
+    {
+        return collect($group)->pluck('id')->sort()->values()->all();
+    }
+
+    /**
+     * @param  list<int>  $incidentIds
+     */
+    private function generateFingerprint(array $incidentIds, float $radiusKm): string
+    {
+        return hash('sha256', implode(',', $incidentIds).'|'.$radiusKm);
+    }
+
+    /**
+     * @param  array{latitude: float, longitude: float}  $centroid
+     */
+    private function upsertCluster(string $fingerprint, array $centroid, int $reportCount, float $radiusKm): IncidentCluster
+    {
+        return IncidentCluster::query()->updateOrCreate(
             ['fingerprint' => $fingerprint],
             [
                 'centroid_latitude' => $centroid['latitude'],
                 'centroid_longitude' => $centroid['longitude'],
-                'report_count' => count($group),
+                'report_count' => $reportCount,
                 'radius_km' => $radiusKm,
                 'status' => 'processed',
                 'processed_at' => now(),
             ],
         );
-
-        $cluster->incidents()->sync($incidentIds);
-
-        return $cluster->load('incidents');
     }
 
     /** @param list<Incident> $group */
