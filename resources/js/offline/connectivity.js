@@ -246,6 +246,7 @@ async function syncBootstrapAndPrecache(userId) {
         }
 
         await saveReferenceData(userId, data);
+        window.dispatchEvent(new Event('fg:reference-ready'));
 
         const currentPagePath = window.location.pathname;
         const pages = new Set(Array.isArray(data.precache_pages) ? data.precache_pages : []);
@@ -505,21 +506,18 @@ function askLogoutConfirmation(messageText) {
     const cancelBtn = document.querySelector('[data-confirm-cancel]');
     const proceedBtn = document.querySelector('[data-confirm-continue]');
 
-    if (!modal || !messageEl || !cancelBtn || !proceedBtn) {
+    if (!modal?.showModal || !messageEl || !cancelBtn || !proceedBtn) {
         return Promise.resolve(window.confirm(messageText));
     }
 
     return new Promise((resolve) => {
         messageEl.textContent = messageText;
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
-        proceedBtn.focus();
-
         const cleanup = (answer) => {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
             cancelBtn.removeEventListener('click', onCancel);
             proceedBtn.removeEventListener('click', onProceed);
+            modal.removeEventListener('close', onCancel);
+            modal.classList.remove('flex');
+            if (modal.open) modal.close();
             resolve(answer);
         };
 
@@ -528,6 +526,10 @@ function askLogoutConfirmation(messageText) {
 
         cancelBtn.addEventListener('click', onCancel, { once: true });
         proceedBtn.addEventListener('click', onProceed, { once: true });
+        modal.addEventListener('close', onCancel, { once: true });
+        modal.showModal();
+        modal.classList.add('flex');
+        cancelBtn.focus();
     });
 }
 
@@ -587,7 +589,10 @@ export async function initRangerOfflineSupport() {
         escapeHtml,
     };
 
-    updateConnectivityBadges(navigator.onLine);
+    const renderConnectivity = () => updateConnectivityBadges(navigator.onLine);
+    window.addEventListener('online', renderConnectivity);
+    window.addEventListener('offline', renderConnectivity);
+    renderConnectivity();
     attachLogoutGuard(userId);
 
     if ('serviceWorker' in navigator) {
@@ -616,7 +621,6 @@ export async function initRangerOfflineSupport() {
     }
 
     window.addEventListener('online', async () => {
-        updateConnectivityBadges(true);
         const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
         if (counts.pending > 0) {
             await syncApi.syncNow().catch(() => null);
@@ -624,10 +628,6 @@ export async function initRangerOfflineSupport() {
         await syncBootstrapAndPrecache(userId);
         await flushSyncQueue(userId);
         await refreshSummaryWidgets(userId);
-    });
-
-    window.addEventListener('offline', () => {
-        updateConnectivityBadges(false);
     });
 
     window.addEventListener('fg:offline-queue-updated', () => {

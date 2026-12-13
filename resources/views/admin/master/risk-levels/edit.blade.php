@@ -4,7 +4,8 @@
 @section('title', 'Ubah Tingkat Risiko')
 
 @section('content')
-    <div class="mb-5">
+    <div class="fg-hero mb-5">
+        <x-ui.contour />
         <a href="{{ route('admin.master.risk-levels.index') }}" class="text-sm text-forest-700 hover:underline">Kembali ke daftar tingkat risiko</a>
         <h1 class="mt-2 text-xl font-semibold text-forest-900">Ubah Tingkat Risiko</h1>
         <p class="mt-1 text-sm text-slate-600">Perbarui data skala prioritas penanganan insiden.</p>

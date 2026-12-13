@@ -4,7 +4,8 @@
 @section('title', 'Data Master - Tipe Insiden')
 
 @section('content')
-    <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="fg-hero mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <x-ui.contour />
         <div>
             <h1 class="text-xl font-semibold text-forest-900">Manajemen Data Master</h1>
             <p class="mt-1 text-sm text-slate-600">Kelola kategori dan jenis kejahatan atau perusakan hutan.</p>
@@ -40,7 +41,7 @@
     </x-card>
 
     <x-card class="overflow-hidden p-0">
-        <div class="overflow-x-auto">
+        <x-ui.table label="Daftar tipe insiden" class="fg-responsive-table">
             <table class="min-w-full text-left text-sm">
                 <thead class="bg-slate-50 text-slate-600">
                     <tr>
@@ -53,16 +54,16 @@
                 <tbody>
                     @forelse ($incidentTypes as $type)
                         <tr class="border-t border-slate-100">
-                            <td class="px-4 py-3 font-medium text-slate-800">{{ $type->name }}</td>
-                            <td class="px-4 py-3 text-slate-600">{{ $type->incidents_count }} laporan</td>
-                            <td class="px-4 py-3">
+                            <td data-label="Nama Tipe Insiden" class="px-4 py-3 font-medium text-slate-800">{{ $type->name }}</td>
+                            <td data-label="Laporan Terkait" class="px-4 py-3 text-slate-600">{{ $type->incidents_count }} laporan</td>
+                            <td data-label="Status" class="px-4 py-3">
                                 @if ($type->trashed())
                                     <span class="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">Terhapus</span>
                                 @else
                                     <span class="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Aktif</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3">
+                            <td data-label="Aksi" class="px-4 py-3">
                                 <div class="flex flex-wrap gap-2">
                                     @if ($type->trashed())
                                         <form method="POST" action="{{ route('admin.master.incident-types.restore', $type) }}"
@@ -89,7 +90,7 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+        </x-ui.table>
         @if ($incidentTypes->hasPages())
             <div class="border-t border-slate-100 px-4 py-3">
                 {{ $incidentTypes->links() }}

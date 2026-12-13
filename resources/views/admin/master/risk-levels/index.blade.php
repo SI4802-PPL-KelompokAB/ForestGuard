@@ -4,7 +4,8 @@
 @section('title', 'Data Master - Tingkat Risiko')
 
 @section('content')
-    <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="fg-hero mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <x-ui.contour />
         <div>
             <h1 class="text-xl font-semibold text-forest-900">Manajemen Data Master</h1>
             <p class="mt-1 text-sm text-slate-600">Kelola skala prioritas dan tingkat risiko penanganan insiden.</p>
@@ -40,7 +41,7 @@
     </x-card>
 
     <x-card class="overflow-hidden p-0">
-        <div class="overflow-x-auto">
+        <x-ui.table label="Daftar tingkat risiko" class="fg-responsive-table">
             <table class="min-w-full text-left text-sm">
                 <thead class="bg-slate-50 text-slate-600">
                     <tr>
@@ -54,17 +55,17 @@
                 <tbody>
                     @forelse ($riskLevels as $risk)
                         <tr class="border-t border-slate-100">
-                            <td class="px-4 py-3 font-mono font-bold text-slate-700">#{{ $risk->sort_order }}</td>
-                            <td class="px-4 py-3 font-medium text-slate-800">{{ $risk->name }}</td>
-                            <td class="px-4 py-3 text-slate-600">{{ $risk->incidents_count }} laporan</td>
-                            <td class="px-4 py-3">
+                            <td data-label="Bobot / Urutan" class="px-4 py-3 font-mono font-bold text-slate-700">#{{ $risk->sort_order }}</td>
+                            <td data-label="Nama Tingkat Risiko" class="px-4 py-3 font-medium text-slate-800">{{ $risk->name }}</td>
+                            <td data-label="Laporan Terkait" class="px-4 py-3 text-slate-600">{{ $risk->incidents_count }} laporan</td>
+                            <td data-label="Status" class="px-4 py-3">
                                 @if ($risk->is_active)
                                     <span class="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Aktif</span>
                                 @else
                                     <span class="rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Nonaktif</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3">
+                            <td data-label="Aksi" class="px-4 py-3">
                                 <div class="flex flex-wrap gap-3 items-center">
                                     <a href="{{ route('admin.master.risk-levels.edit', $risk) }}" class="text-sm font-medium text-forest-700 hover:underline">Ubah</a>
                                     
@@ -85,7 +86,7 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+        </x-ui.table>
         @if ($riskLevels->hasPages())
             <div class="border-t border-slate-100 px-4 py-3">
                 {{ $riskLevels->links() }}

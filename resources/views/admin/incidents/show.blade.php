@@ -5,7 +5,8 @@
 @section('content')
 <div class="mx-auto max-w-5xl space-y-6">
     {{-- Header --}}
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div class="fg-hero flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <x-ui.contour />
         <div>
             <div class="flex flex-wrap items-center gap-3">
                 <h1 class="text-2xl font-bold text-forest-950">{{ $incident->code }}</h1>

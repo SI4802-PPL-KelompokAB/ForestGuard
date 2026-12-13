@@ -38,7 +38,8 @@
 
             <div class="p-5 sm:p-6">
                 {{-- Title row --}}
-                <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="fg-hero mb-2">
+                    <x-ui.contour />
                     <div>
                         <p class="mb-1 font-mono text-xs text-slate-400">{{ $patrol->code }}</p>
                         <h1 class="text-xl font-bold text-slate-900">{{ $patrol->forestArea->name }}</h1>

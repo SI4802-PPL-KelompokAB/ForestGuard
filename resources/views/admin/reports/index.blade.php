@@ -4,10 +4,7 @@
 
 @section('content')
 <div class="space-y-6">
-    <div>
-        <h1 class="text-2xl font-bold text-forest-950">Ekspor Laporan PDF</h1>
-        <p class="text-sm text-slate-600">Pilih filter untuk melihat dan mengunduh laporan insiden.</p>
-    </div>
+    <x-ui.page-header title="Ekspor Laporan PDF" subtitle="Pilih filter untuk melihat dan mengunduh laporan insiden." />
 
     <x-card>
         <form method="GET" action="{{ route('admin.reports.index') }}" class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -58,7 +55,7 @@
     </div>
 
     <x-card class="overflow-hidden p-0">
-        <div class="overflow-x-auto">
+        <x-ui.table label="Pratinjau laporan" class="fg-responsive-table">
             <table class="min-w-full divide-y divide-slate-200 text-sm">
                 <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wider text-slate-600">
                     <tr>
@@ -73,12 +70,12 @@
                 <tbody class="divide-y divide-slate-100 bg-white">
                     @forelse ($incidents as $incident)
                         <tr>
-                            <td class="px-4 py-3 font-mono font-semibold text-forest-800">{{ $incident->code }}</td>
-                            <td class="px-4 py-3">{{ $incident->incidentType?->name ?? '-' }}</td>
-                            <td class="px-4 py-3">{{ $incident->forestArea?->name ?? '-' }}</td>
-                            <td class="px-4 py-3">{{ $incident->reporter?->name ?? 'Anonim' }}</td>
-                            <td class="px-4 py-3">{{ $incident->caseStatus?->name ?? '-' }}</td>
-                            <td class="px-4 py-3">{{ $incident->occurred_at?->format('d M Y, H:i') ?? '-' }}</td>
+                            <td data-label="Kode" class="px-4 py-3 font-mono font-semibold text-forest-800">{{ $incident->code }}</td>
+                            <td data-label="Jenis Insiden" class="px-4 py-3">{{ $incident->incidentType?->name ?? '-' }}</td>
+                            <td data-label="Kawasan" class="px-4 py-3">{{ $incident->forestArea?->name ?? '-' }}</td>
+                            <td data-label="Pelapor" class="px-4 py-3">{{ $incident->reporter?->name ?? 'Anonim' }}</td>
+                            <td data-label="Status" class="px-4 py-3">{{ $incident->caseStatus?->name ?? '-' }}</td>
+                            <td data-label="Waktu Kejadian" class="px-4 py-3">{{ $incident->occurred_at?->format('d M Y, H:i') ?? '-' }}</td>
                         </tr>
                     @empty
                         <tr>
@@ -87,7 +84,7 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+        </x-ui.table>
         @if ($incidents->hasPages())
             <div class="border-t border-slate-200 bg-slate-50 px-4 py-3">{{ $incidents->links() }}</div>
         @endif

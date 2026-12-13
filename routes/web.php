@@ -29,15 +29,22 @@ use App\Http\Controllers\Ranger\PatrolFieldRecordController;
 use App\Http\Controllers\Ranger\SyncController as RangerSyncController;
 use App\Http\Controllers\SyncRecordController;
 use App\Support\RoleHome;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\View;
 
-Route::get('/', function (RoleHome $roleHome) {
+Route::get('/', function (RoleHome $roleHome, Request $request): RedirectResponse|View {
+    if (app()->isLocal() && $request->boolean('styleguide')) {
+        return view('styleguide');
+    }
+
     if (auth()->check()) {
         return redirect($roleHome->url(auth()->user()));
     }
 
-    return redirect()->route('login');
-});
+    return view('landing');
+})->name('landing');
 
 Route::view('/offline', 'offline')->name('offline');
 

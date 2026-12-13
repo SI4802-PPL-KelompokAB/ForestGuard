@@ -1,4 +1,5 @@
-const STATIC_CACHE = 'fg-static-v2';
+const STATIC_CACHE = 'fg-static-v3';
+const PREVIOUS_STATIC_CACHE = 'fg-static-v2';
 const PAGE_CACHE = 'fg-ranger-pages-v2';
 const META_CACHE = 'fg-sw-meta-v2';
 const ACTIVE_USER_KEY = '/__fg_sw_active_user__';
@@ -9,13 +10,18 @@ const CORE_PRECACHE_URLS = [
     '/icons/icon-192.png',
     '/icons/icon-512.png',
     '/icons/icon.svg',
+    '/icons/contour.svg',
+    '/fonts/barlow-condensed-600.woff2',
+    '/fonts/barlow-condensed-700.woff2',
+    '/fonts/public-sans.woff2',
+    '/fonts/ibm-plex-mono.woff2',
 ];
 
 async function safeCacheAddAll(cache, urls) {
     await Promise.all(
         urls.map(async (url) => {
             try {
-                const request = new Request(url, { credentials: 'same-origin' });
+                const request = new Request(url, { credentials: 'omit' });
                 const response = await fetch(request);
                 if (response && response.ok && !response.redirected) {
                     await cache.put(request, response);
@@ -46,13 +52,24 @@ async function setActiveUserId(userId) {
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(STATIC_CACHE)
-            .then((cache) => safeCacheAddAll(cache, CORE_PRECACHE_URLS))
+            .then(async (cache) => {
+                await safeCacheAddAll(cache, CORE_PRECACHE_URLS);
+                try {
+                    const response = await fetch('/build/manifest.json');
+                    if (!response.ok) return;
+                    const manifest = await response.json();
+                    const files = Object.values(manifest).flatMap(({ file, css = [] }) => [file, ...css]);
+                    await safeCacheAddAll(cache, [...new Set(files.filter(Boolean))].map((file) => `/build/${file}`));
+                } catch {
+                    // Cached Ranger pages keep their previously bundled assets.
+                }
+            })
             .then(() => self.skipWaiting()),
     );
 });
 
 self.addEventListener('activate', (event) => {
-    const keep = new Set([STATIC_CACHE, PAGE_CACHE, META_CACHE]);
+    const keep = new Set([STATIC_CACHE, PREVIOUS_STATIC_CACHE, PAGE_CACHE, META_CACHE]);
     event.waitUntil(
         caches.keys()
             .then((names) => Promise.all(names.filter((name) => name.startsWith('fg-') && !keep.has(name)).map((name) => caches.delete(name))))
@@ -84,6 +101,12 @@ self.addEventListener('message', (event) => {
                 await Promise.all(
                     data.precachePages.map(async (pageUrl) => {
                         try {
+                            const cacheKey = new Request(pageUrl, { credentials: 'same-origin' });
+                            // Navigations refresh their own cached page. Prefetch only missing pages so
+                            // a background GET cannot consume flash messages after a form submission.
+                            if (await pageCache.match(cacheKey)) {
+                                return;
+                            }
                             const req = new Request(pageUrl, {
                                 credentials: 'same-origin',
                                 headers: { 'X-FG-SW-Precache': '1' },
@@ -91,7 +114,7 @@ self.addEventListener('message', (event) => {
                             const res = await fetch(req);
                             const ct = res.headers.get('content-type') || '';
                             if (res.ok && !res.redirected && ct.includes('text/html')) {
-                                await pageCache.put(new Request(pageUrl, { credentials: 'same-origin' }), res);
+                                await pageCache.put(cacheKey, res);
                             }
                         } catch {
                             // Keep going if offline or single route fails
@@ -117,6 +140,7 @@ self.addEventListener('message', (event) => {
 function isStaticAsset(pathname) {
     return pathname.startsWith('/build/')
         || pathname.startsWith('/icons/')
+        || pathname.startsWith('/fonts/')
         || pathname === '/manifest.webmanifest';
 }
 
@@ -155,6 +179,13 @@ self.addEventListener('fetch', (event) => {
                 const cached = await cache.match(request);
                 if (cached) {
                     return cached;
+                }
+                if (url.pathname.startsWith('/build/') && (await caches.has(PREVIOUS_STATIC_CACHE))) {
+                    const previousCache = await caches.open(PREVIOUS_STATIC_CACHE);
+                    const previous = await previousCache.match(request);
+                    if (previous) {
+                        return previous;
+                    }
                 }
                 const response = await fetch(request);
                 if (response && response.ok && !response.redirected) {

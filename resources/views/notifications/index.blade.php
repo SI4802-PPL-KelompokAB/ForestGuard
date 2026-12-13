@@ -4,7 +4,8 @@
 
 @section('content')
 <div class="mx-auto max-w-4xl space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div class="fg-hero flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <x-ui.contour />
         <div>
             <h1 class="text-2xl font-bold text-forest-950">Notifikasi</h1>
             <p dusk="notification-unread-count" class="mt-1 text-sm text-slate-600">{{ $unreadNotificationCount }} belum dibaca</p>

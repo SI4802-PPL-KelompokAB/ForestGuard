@@ -3,7 +3,8 @@
 @section('title', 'Penugasan & Riwayat Patroli')
 
 @section('content')
-    <div class="mb-5">
+    <div class="fg-hero mb-5">
+        <x-ui.contour />
         <h1 class="text-xl font-semibold text-forest-900">Penugasan & Riwayat Patroli</h1>
         <p class="text-sm text-slate-500">Kelola penugasan aktif dan audit riwayat patroli seluruh ranger</p>
     </div>
@@ -47,7 +48,7 @@
                 </form>
             </div>
 
-            <div class="overflow-x-auto">
+            <x-ui.table label="Daftar patroli" class="fg-responsive-table">
                 <table class="w-full text-left text-sm" data-admin-patrol-table>
                     <thead>
                         <tr class="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -67,13 +68,13 @@
                             $isInProgress = $patrol->status === \App\Enums\PatrolStatus::InProgress;
                         @endphp
                         <tr class="border-t border-slate-200 hover:bg-slate-50">
-                            <td class="p-2 font-mono text-xs">
+                            <td data-label="Kode" class="p-2 font-mono text-xs">
                                 <a class="font-semibold text-forest-700 underline" href="{{ route('admin.patrols.show', $patrol) }}">{{ $patrol->code }}</a>
                             </td>
-                            <td class="p-2">{{ $patrol->ranger->name }}</td>
-                            <td class="p-2">{{ $patrol->forestArea->name }}</td>
-                            <td class="p-2 whitespace-nowrap">{{ $patrol->scheduled_at->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</td>
-                            <td class="p-2">
+                            <td data-label="Ranger" class="p-2">{{ $patrol->ranger->name }}</td>
+                            <td data-label="Area" class="p-2">{{ $patrol->forestArea->name }}</td>
+                            <td data-label="Jadwal" class="p-2 whitespace-nowrap">{{ $patrol->scheduled_at->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</td>
+                            <td data-label="Status" class="p-2">
                                 @if ($isCompleted)
                                     <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">Selesai</span>
                                 @elseif ($isInProgress)
@@ -82,8 +83,8 @@
                                     <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">Ditugaskan</span>
                                 @endif
                             </td>
-                            <td class="p-2 whitespace-nowrap text-xs text-slate-600">{{ $patrol->formattedDuration() }}</td>
-                            <td class="p-2 whitespace-nowrap font-medium text-slate-700">
+                            <td data-label="Durasi" class="p-2 whitespace-nowrap text-xs text-slate-600">{{ $patrol->formattedDuration() }}</td>
+                            <td data-label="Jarak" class="p-2 whitespace-nowrap font-medium text-slate-700">
                                 {{ $patrol->total_distance_km === null ? ($isCompleted ? '0,0 km' : '—') : $patrol->formattedDistanceKm() }}
                             </td>
                         </tr>
@@ -100,7 +101,7 @@
                     @endforelse
                     </tbody>
                 </table>
-            </div>
+            </x-ui.table>
             <div class="mt-4">{{ $patrols->links() }}</div>
         </x-card>
         <x-card>

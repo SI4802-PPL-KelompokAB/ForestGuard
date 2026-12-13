@@ -1,5 +1,6 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { isWithinWestJava } from './offline/repository';
 
 const setupDefaultMarkerIcons = () => {
     delete L.Icon.Default.prototype._getIconUrl;
@@ -112,6 +113,10 @@ const initializePicker = (picker) => {
     const accuracyInput = picker.querySelector('[data-location-accuracy]');
     const statusElement = picker.querySelector('[data-location-status]');
     const getLocationButton = picker.querySelector('[data-location-btn-get]');
+    const mapButton = picker.querySelector('[data-location-btn-map]');
+    const offlineNotice = picker.querySelector('[data-location-offline]');
+    const mapPanel = picker.querySelector('[data-location-map-panel]');
+    const outsideNotice = picker.querySelector('[data-location-outside]');
 
     if (!latInput || !lngInput || !mapElement) {
         return;
@@ -131,6 +136,32 @@ const initializePicker = (picker) => {
     }).setView([initialLat, initialLng], 13);
 
     picker.__locationMap = map;
+
+    if (picker.dataset.coverageSouth) {
+        L.rectangle([
+            [Number(picker.dataset.coverageSouth), Number(picker.dataset.coverageWest)],
+            [Number(picker.dataset.coverageNorth), Number(picker.dataset.coverageEast)],
+        ], { className: 'fg-coverage-boundary', dashArray: '7 6', fill: false, interactive: false }).addTo(map);
+    }
+
+    const updateMapAvailability = () => {
+        if (!offlineNotice || !mapPanel || !mapButton) return;
+        offlineNotice.hidden = navigator.onLine;
+        mapPanel.hidden = !navigator.onLine;
+        mapButton.disabled = !navigator.onLine;
+        if (navigator.onLine) map.invalidateSize();
+    };
+    window.addEventListener('online', updateMapAvailability);
+    window.addEventListener('offline', updateMapAvailability);
+    mapButton?.addEventListener('click', () => mapElement.focus());
+
+    const updateCoverageNotice = () => {
+        if (!outsideNotice) return;
+        const latitude = readCoordinate(latInput.value);
+        const longitude = readCoordinate(lngInput.value);
+        outsideNotice.hidden = !hasValidCoordinates(latitude, longitude) || isWithinWestJava(latitude, longitude);
+    };
+    picker.addEventListener('location-picker:change', updateCoverageNotice);
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -210,6 +241,9 @@ const initializePicker = (picker) => {
         marker = syncMarkerFromInputs(picker, map, marker, latInput, lngInput, statusElement, false);
         picker.__locationMarker = marker;
     }
+
+    updateMapAvailability();
+    updateCoverageNotice();
 
     map.invalidateSize();
     const parentDetails = picker.closest('details');
