@@ -58,10 +58,11 @@ class StoreEvidence
             $diskName = config('filesystems.evidence_disk', 's3');
             $disk = Storage::disk($diskName);
             $filePath = $this->generateStoragePath($processed->extension());
-
-            $this->uploadToPrivateStorage($disk, $diskName, $filePath, $processed->tempPath);
+            $uploadAttempted = false;
 
             try {
+                $this->uploadToPrivateStorage($disk, $diskName, $filePath, $processed->tempPath, $uploadAttempted);
+
                 return $this->persistEvidenceRecord(
                     $parent,
                     $uploader,
@@ -72,7 +73,9 @@ class StoreEvidence
                     $finalLongitude
                 );
             } catch (Throwable $e) {
-                $this->rollbackUploadedFile($disk, $filePath);
+                if ($uploadAttempted) {
+                    $this->rollbackUploadedFile($disk, $filePath);
+                }
 
                 throw $e;
             }
@@ -139,7 +142,8 @@ class StoreEvidence
         Filesystem $disk,
         string $diskName,
         string $filePath,
-        string $tempPath
+        string $tempPath,
+        bool &$uploadAttempted
     ): void {
         $stream = fopen($tempPath, 'r');
         if ($stream === false) {
@@ -147,6 +151,7 @@ class StoreEvidence
         }
 
         try {
+            $uploadAttempted = true;
             if (! $disk->put($filePath, $stream, ['visibility' => 'private'])) {
                 throw new RuntimeException('Gagal menyimpan bukti foto ke storage privat.');
             }
