@@ -25,9 +25,7 @@ class IncidentClusterCorrectionService
         abort_unless($actor->isAdmin() && $actor->isUsable(), 403);
 
         return $this->clustering->withRevisionLock(function (int $revision) use ($actor, $sourceId, $data): array {
-            if ($revision !== (int) $data['revision']) {
-                throw ValidationException::withMessages(['revision' => 'Data cluster sudah berubah. Tinjau ulang sebelum menyimpan.']);
-            }
+            $this->validateRevision($revision, $data);
 
             $operation = $data['operation'];
             $source = $this->findActiveSourceCluster($sourceId);
@@ -35,10 +33,10 @@ class IncidentClusterCorrectionService
 
             $sourceMembers = $source->incidents()->allRelatedIds()->all();
             $selected = $this->resolveSelectedIncidents($operation, $sourceMembers, $data['incident_ids'] ?? []);
-            $affected = array_merge($sourceMembers, $target?->incidents()->allRelatedIds()->all() ?? []);
+            $affected = $this->gatherAffectedIncidents($sourceMembers, $target);
 
             [$assignments, $snapshot] = $this->lockAndSnapshotAffected($affected, $source, $target);
-            $leadCluster = $target ?? (count($selected) < count($sourceMembers) ? $source : null);
+            $leadCluster = $this->determineLeadCluster($target, $source, $selected, $sourceMembers);
 
             $confirmationResult = $this->handleConfirmation(
                 $actor,
@@ -69,6 +67,34 @@ class IncidentClusterCorrectionService
                 $confirmationResult['lead']
             );
         });
+    }
+
+    /**
+     * @param  array{revision: int|string}  $data
+     */
+    private function validateRevision(int $revision, array $data): void
+    {
+        if ($revision !== (int) $data['revision']) {
+            throw ValidationException::withMessages(['revision' => 'Data cluster sudah berubah. Tinjau ulang sebelum menyimpan.']);
+        }
+    }
+
+    /**
+     * @param  list<int>  $sourceMembers
+     * @return list<int>
+     */
+    private function gatherAffectedIncidents(array $sourceMembers, ?IncidentCluster $target): array
+    {
+        return array_merge($sourceMembers, $target?->incidents()->allRelatedIds()->all() ?? []);
+    }
+
+    /**
+     * @param  list<int>  $selected
+     * @param  list<int>  $sourceMembers
+     */
+    private function determineLeadCluster(?IncidentCluster $target, IncidentCluster $source, array $selected, array $sourceMembers): ?IncidentCluster
+    {
+        return $target ?? (count($selected) < count($sourceMembers) ? $source : null);
     }
 
     private function findActiveSourceCluster(int $sourceId): IncidentCluster
@@ -160,32 +186,91 @@ class IncidentClusterCorrectionService
         array $data
     ): array {
         $token = $data['confirmation'] ?? null;
-        $needsConfirmation = $assignments->isNotEmpty() || $source->lead_ranger_id !== null || $target?->lead_ranger_id !== null;
+        $needsConfirmation = $this->checkIfConfirmationNeeded($assignments, $source, $target);
 
         if (! $needsConfirmation && $token === null) {
             return ['lead' => null];
         }
 
-        $signature = hash('sha256', json_encode([
-            $actor->id, $revision, $operation, $source->id, $target?->id, $selected, $snapshot,
-        ], JSON_THROW_ON_ERROR));
-
-        $rangers = User::query()->where('is_active', true)->whereHas('role', fn ($query) => $query->where('name', Role::RANGER));
+        $signature = $this->generateSignature($actor, $revision, $operation, $source, $target, $selected, $snapshot);
+        $rangers = $this->fetchAvailableRangers();
 
         if ($token === null) {
-            return ['preview' => [
-                'token' => Crypt::encryptString($signature),
-                'source' => $source,
-                'target' => $target,
-                'operation' => $operation,
-                'revision' => $revision,
-                'selected' => $operation === 'merge' ? [] : $selected,
-                'assignments' => $assignments,
-                'leadCluster' => $leadCluster,
-                'rangers' => $leadCluster === null ? collect() : $rangers->orderBy('name')->get(['id', 'name']),
-            ]];
+            return $this->buildPreviewResponse($signature, $source, $target, $operation, $revision, $selected, $assignments, $leadCluster, $rangers);
         }
 
+        $this->validateConfirmationToken($token, $signature);
+        $lead = $this->resolveLeadRanger($leadCluster, $rangers, $data);
+
+        return ['lead' => $lead];
+    }
+
+    /**
+     * @param  \Illuminate\Database\Eloquent\Collection<int, IncidentAssignment>  $assignments
+     */
+    private function checkIfConfirmationNeeded($assignments, IncidentCluster $source, ?IncidentCluster $target): bool
+    {
+        return $assignments->isNotEmpty() || $source->lead_ranger_id !== null || $target?->lead_ranger_id !== null;
+    }
+
+    /**
+     * @param  list<int>  $selected
+     * @param  array<string, mixed>  $snapshot
+     */
+    private function generateSignature(
+        User $actor,
+        int $revision,
+        string $operation,
+        IncidentCluster $source,
+        ?IncidentCluster $target,
+        array $selected,
+        array $snapshot
+    ): string {
+        return hash('sha256', json_encode([
+            $actor->id, $revision, $operation, $source->id, $target?->id, $selected, $snapshot,
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @return \Illuminate\Database\Eloquent\Builder<User>
+     */
+    private function fetchAvailableRangers()
+    {
+        return User::query()->where('is_active', true)->whereHas('role', fn ($query) => $query->where('name', Role::RANGER));
+    }
+
+    /**
+     * @param  list<int>  $selected
+     * @param  \Illuminate\Database\Eloquent\Collection<int, IncidentAssignment>  $assignments
+     * @param  \Illuminate\Database\Eloquent\Builder<User>  $rangers
+     * @return array{preview: array<string, mixed>}
+     */
+    private function buildPreviewResponse(
+        string $signature,
+        IncidentCluster $source,
+        ?IncidentCluster $target,
+        string $operation,
+        int $revision,
+        array $selected,
+        $assignments,
+        ?IncidentCluster $leadCluster,
+        $rangers
+    ): array {
+        return ['preview' => [
+            'token' => Crypt::encryptString($signature),
+            'source' => $source,
+            'target' => $target,
+            'operation' => $operation,
+            'revision' => $revision,
+            'selected' => $operation === 'merge' ? [] : $selected,
+            'assignments' => $assignments,
+            'leadCluster' => $leadCluster,
+            'rangers' => $leadCluster === null ? collect() : $rangers->orderBy('name')->get(['id', 'name']),
+        ]];
+    }
+
+    private function validateConfirmationToken(?string $token, string $signature): void
+    {
         try {
             $confirmed = Crypt::decryptString($token);
         } catch (DecryptException) {
@@ -195,16 +280,25 @@ class IncidentClusterCorrectionService
         if (! hash_equals($signature, $confirmed)) {
             throw ValidationException::withMessages(['confirmation' => 'Konfirmasi sudah usang. Tinjau kembali dampak tindakan.']);
         }
+    }
 
-        $lead = null;
-        if ($leadCluster !== null) {
-            $lead = $rangers->lockForUpdate()->find($data['ranger_id'] ?? 0);
-            if ($lead === null) {
-                throw ValidationException::withMessages(['ranger_id' => 'Pilih Ranger aktif untuk menangani cluster.']);
-            }
+    /**
+     * @param  \Illuminate\Database\Eloquent\Builder<User>  $rangers
+     * @param  array<string, mixed>  $data
+     */
+    private function resolveLeadRanger(?IncidentCluster $leadCluster, $rangers, array $data): ?User
+    {
+        if ($leadCluster === null) {
+            return null;
         }
 
-        return ['lead' => $lead];
+        $lead = $rangers->lockForUpdate()->find($data['ranger_id'] ?? 0);
+
+        if ($lead === null) {
+            throw ValidationException::withMessages(['ranger_id' => 'Pilih Ranger aktif untuk menangani cluster.']);
+        }
+
+        return $lead;
     }
 
     /**
