@@ -71,45 +71,31 @@ abstract class DuskTestCase extends BaseTestCase
         Browser::$waitSeconds = 15;
         Browser::$supportsRemoteLogs = [];
 
-        Browser::macro('loginAsAdmin', function () {
+        static::registerLoginMacro('loginAsAdmin', 'admin@forestguard.test', 'admin.dashboard');
+        static::registerLoginMacro('loginAsRanger', 'ranger1@forestguard.test', 'ranger.home');
+        static::registerLoginMacro('loginAsCitizen', 'citizen1@forestguard.test', 'citizen.home');
+        static::registerSlowMacro();
+        static::registerVisualMacros();
+    }
+
+    private static function registerLoginMacro(string $macroName, string $email, string $targetRoute): void
+    {
+        Browser::macro($macroName, function () use ($email, $targetRoute) {
             /** @var Browser $this */
             $this->logout();
             $this->driver->manage()->deleteAllCookies();
 
             return $this->visit('/login')
                 ->waitFor('input#email')
-                ->type('email', 'admin@forestguard.test')
+                ->type('email', $email)
                 ->type('password', UserSeeder::DEV_PASSWORD)
                 ->press('Masuk')
-                ->waitForRoute('admin.dashboard');
+                ->waitForRoute($targetRoute);
         });
+    }
 
-        Browser::macro('loginAsRanger', function () {
-            /** @var Browser $this */
-            $this->logout();
-            $this->driver->manage()->deleteAllCookies();
-
-            return $this->visit('/login')
-                ->waitFor('input#email')
-                ->type('email', 'ranger1@forestguard.test')
-                ->type('password', UserSeeder::DEV_PASSWORD)
-                ->press('Masuk')
-                ->waitForRoute('ranger.home');
-        });
-
-        Browser::macro('loginAsCitizen', function () {
-            /** @var Browser $this */
-            $this->logout();
-            $this->driver->manage()->deleteAllCookies();
-
-            return $this->visit('/login')
-                ->waitFor('input#email')
-                ->type('email', 'citizen1@forestguard.test')
-                ->type('password', UserSeeder::DEV_PASSWORD)
-                ->press('Masuk')
-                ->waitForRoute('citizen.home');
-        });
-
+    private static function registerSlowMacro(): void
+    {
         Browser::macro('slow', function (?int $ms = null) {
             /** @var Browser $this */
             $enabled = env('DUSK_SLOW_MODE') ?? $_ENV['DUSK_SLOW_MODE'] ?? $_SERVER['DUSK_SLOW_MODE'] ?? true;
@@ -120,7 +106,10 @@ abstract class DuskTestCase extends BaseTestCase
 
             return $this;
         });
+    }
 
+    private static function registerVisualMacros(): void
+    {
         Browser::macro('stepNotice', function (string $text, ?int $ms = 2500) {
             /** @var Browser $this */
             $escaped = json_encode($text);
