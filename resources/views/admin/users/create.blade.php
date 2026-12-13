@@ -4,7 +4,8 @@
 @section('title', 'Tambah akun')
 
 @section('content')
-    <div class="mb-5">
+    <div class="fg-hero mb-5">
+        <x-ui.contour />
         <a href="{{ route('admin.users.index') }}" class="text-sm text-forest-700 hover:underline">Kembali ke daftar pengguna</a>
         <h1 class="mt-2 text-xl font-semibold text-forest-900">Tambah akun</h1>
         <p class="mt-1 text-sm text-slate-600">Sistem akan membuat akun aktif dan mengirimkan kata sandi sementara ke alamat email pengguna.</p>

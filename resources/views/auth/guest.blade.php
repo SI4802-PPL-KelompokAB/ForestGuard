@@ -9,10 +9,10 @@
 
 @section('content')
     <x-card>
-        <div class="mb-5 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-sm">
-            <a href="{{ route('login') }}" class="rounded-md px-3 py-2 text-center {{ $isRegister ? 'text-slate-600' : 'bg-white font-semibold text-forest-800 shadow-sm' }}">Masuk</a>
-            <a href="{{ route('register') }}" class="rounded-md px-3 py-2 text-center {{ $isRegister ? 'bg-white font-semibold text-forest-800 shadow-sm' : 'text-slate-600' }}">Daftar sebagai warga</a>
-        </div>
+        <x-ui.tabs class="mb-5">
+            <a href="{{ route('login') }}" @unless($isRegister) aria-current="page" @endunless>Masuk</a>
+            <a href="{{ route('register') }}" @if($isRegister) aria-current="page" @endif>Daftar sebagai warga</a>
+        </x-ui.tabs>
 
         @if ($errors->any() && ! $isRegister)
             <x-alert type="error" class="mb-4">{{ $errors->first() }}</x-alert>
@@ -35,6 +35,7 @@
                 <x-button>Masuk</x-button>
             </form>
 
+            @if (app()->isLocal() || app()->environment('dusk.local'))
             <div class="mt-6 border-t border-slate-200 pt-4">
                 <p class="mb-2 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">Akun Uji Coba (Klik untuk isi otomatis):</p>
                 <div class="grid grid-cols-3 gap-2">
@@ -66,6 +67,7 @@
                     }
                 }
             </script>
+            @endif
         @endif
     </x-card>
 @endsection

@@ -4,42 +4,20 @@
 
 @section('content')
 <div class="mx-auto max-w-7xl space-y-6">
-    <header>
-        <h1 class="text-2xl font-bold text-forest-950 sm:text-3xl">Laporan saya</h1>
-        <p class="text-sm text-slate-600">Pantau status laporan yang Anda kirim.</p>
-    </header>
-
-    <section class="flex flex-col gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div>
-            <h2 class="text-xl font-bold text-slate-900">Halo, {{ $firstName }}</h2>
-            <p class="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-                Laporkan dugaan ancaman hutan di sekitar Anda. Setiap laporan diperiksa Admin sebelum ditindaklanjuti.
-            </p>
-        </div>
+    <x-ui.page-header title="Laporan saya" :subtitle="'Halo, '.$firstName.'. Pantau laporan Anda atau laporkan dugaan ancaman hutan.'">
         @if ($canCreateIncident)
-            <a href="{{ route('citizen.incidents.create') }}"
-               class="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-orange-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-orange-700 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2">
-                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14m7-7H5" />
-                </svg>
-                Buat laporan
-            </a>
+            <x-slot:actions>
+                <x-ui.btn :href="route('citizen.incidents.create')" variant="sig" size="lg">
+                    <x-ui.icon name="plus" size="18" /> Laporkan kejadian
+                </x-ui.btn>
+            </x-slot:actions>
         @endif
-    </section>
+    </x-ui.page-header>
 
-    <section class="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4" aria-label="Ringkasan laporan">
-        <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p class="text-3xl font-bold text-forest-950">{{ $totalReports }}</p>
-            <h2 class="mt-1 text-sm text-slate-600">Laporan terkirim</h2>
-        </article>
-        <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p class="text-3xl font-bold text-forest-950">{{ $processingReports }}</p>
-            <h2 class="mt-1 text-sm text-slate-600">Sedang diproses</h2>
-        </article>
-        <article class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p class="text-3xl font-bold text-forest-950">{{ $resolvedReports }}</p>
-            <h2 class="mt-1 text-sm text-slate-600">Selesai ditangani</h2>
-        </article>
+    <section class="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="Ringkasan laporan">
+        <x-ui.kpi label="Laporan terkirim" :value="$totalReports" />
+        <x-ui.kpi label="Sedang diproses" :value="$processingReports" />
+        <x-ui.kpi label="Selesai ditangani" :value="$resolvedReports" />
     </section>
 
     <section class="space-y-3">
@@ -62,9 +40,7 @@
                    class="block rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-forest-600 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-forest-600 sm:p-5">
                     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                         <div class="flex min-w-0 gap-3">
-                            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-forest-700 text-sm font-bold text-white">
-                                {{ \Illuminate\Support\Str::upper(\Illuminate\Support\Str::substr($incident->incidentType?->name ?? 'L', 0, 2)) }}
-                            </span>
+                            <x-ui.type-badge :name="$incident->incidentType?->name ?? 'Laporan insiden'" />
                             <div class="min-w-0">
                                 <h3 class="font-semibold text-slate-900">
                                     {{ $incident->incidentType?->name ?? 'Laporan insiden' }}
@@ -87,15 +63,7 @@
                     </div>
 
                     <div class="mt-4 space-y-2 border-t border-slate-100 pt-4">
-                        <div class="grid gap-1" style="grid-template-columns: repeat({{ max(1, $report['steps']->count()) }}, minmax(0, 1fr))" role="img" aria-label="Progres status {{ $report['currentStatus'] }}">
-                            @foreach ($report['steps'] as $step)
-                                <span class="h-1.5 rounded-full {{ match ($step['state']) {
-                                    'complete' => 'bg-forest-700',
-                                    'current' => 'bg-forest-700',
-                                    default => 'bg-slate-200',
-                                } }}"></span>
-                            @endforeach
-                        </div>
+                        <x-ui.stepper :status="$report['currentStatus']" compact />
                         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <span class="font-semibold text-slate-800">
                                 {{ $report['isRejected'] ? 'Ditolak' : $report['currentStatus'] }}
@@ -109,16 +77,12 @@
                     </div>
                 </a>
             @empty
-                <div class="rounded-xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center">
-                    <h3 class="font-semibold text-slate-900">Belum ada laporan</h3>
-                    <p class="mt-1 text-sm text-slate-600">Laporan yang Anda kirim akan muncul di halaman ini.</p>
+                <x-ui.empty-state title="Belum ada laporan">
+                    <p>Laporan yang Anda kirim akan muncul di halaman ini.</p>
                     @if ($canCreateIncident)
-                        <a href="{{ route('citizen.incidents.create') }}"
-                           class="mt-4 inline-flex items-center justify-center rounded-lg bg-forest-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-forest-800">
-                            Buat laporan pertama
-                        </a>
+                        <x-ui.btn :href="route('citizen.incidents.create')" variant="pri">Buat laporan pertama</x-ui.btn>
                     @endif
-                </div>
+                </x-ui.empty-state>
             @endforelse
         </div>
 

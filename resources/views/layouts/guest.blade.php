@@ -3,18 +3,29 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#166534">
-    <meta name="mobile-web-app-capable" content="yes">
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
     <title>@yield('title', 'ForestGuard')</title>
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <x-ui.theme-head />
+    @vite(['resources/css/app.css', 'resources/js/presentation.js'])
 </head>
-<body class="bg-forest-50 text-slate-800 antialiased">
-    <div class="mx-auto flex min-h-dvh w-full max-w-lg flex-col justify-center px-4 py-8">
-        <header class="mb-6 text-center">
-            <p class="text-sm font-semibold tracking-wide text-forest-700">ForestGuard</p>
-            <h1 class="mt-1 text-2xl font-semibold text-forest-900">@yield('heading', 'Masuk ke akun')</h1>
-        </header>
-        @yield('content')
+<body>
+    <a href="#konten-utama" class="fg-skip fg-btn">Lewati ke konten utama</a>
+    <div class="fg-auth">
+        <aside class="fg-auth__brand">
+            <x-ui.contour />
+            <a href="{{ url('/') }}"><x-ui.brand /></a>
+            <p>Patroli dan pelaporan hutan Jawa Barat dalam satu alur kerja.</p>
+        </aside>
+        <main id="konten-utama" class="fg-auth__main" tabindex="-1">
+            <div class="fg-auth__tools">
+                <a href="{{ url('/') }}" class="fg-btn"><x-ui.icon name="arrow-left" size="16" /> Kembali ke beranda</a>
+                <x-ui.theme-toggle />
+            </div>
+            <header class="mb-5">
+                <h1>@yield('heading', 'Masuk ke akun')</h1>
+            </header>
+            @yield('content')
+        </main>
     </div>
 </body>
 </html>

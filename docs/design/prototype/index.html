@@ -1,0 +1,915 @@
+<title>ForestGuard</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Public+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: gelap-hijau sidebar + ruang kerja terang. Gaya papan penunjuk jagawana: judul kondensed, koordinat dan kode dalam mono. Di layar sempit sidebar menjadi tab bawah. */
+:root{
+  --bg:#EDF1EC; --surface:#FAFBF9; --raised:#FFFFFF; --ink:#13241B; --ink2:#52665A; --line:#D3DCD3; --line2:#E4EAE3;
+  --pine:#1F5138; --on-pine:#F2F8F3; --pine-soft:#DCEBE1; --signal:#E4570C; --on-signal:#FFFFFF;
+  --ok:#2E7D4F; --warn:#A8730F; --bad:#C0392B; --info:#2A66B0; --violet:#6D4FB3;
+  --side:#10241A; --side-ink:#CFE0D4; --side-line:#24402F;
+  --contour:#BFCDC0; --water:#A6CADC; --area:#DDE8DB;
+  --t-fire:#D9480F; --t-log:#8A5A2B; --t-wild:#7A4FB5; --t-deg:#A67C00; --t-enc:#0B7285; --t-dmg:#5C6B73;
+  --f-d:'Barlow Condensed','Arial Narrow',sans-serif; --f-b:'Public Sans',system-ui,sans-serif; --f-m:'IBM Plex Mono',ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0C1511; --surface:#121D17; --raised:#17251D; --ink:#E4EEE7; --ink2:#9AB0A2; --line:#26372D; --line2:#1D2C23;
+  --pine:#58B98A; --on-pine:#07140D; --pine-soft:#173226; --signal:#FF8B4A; --on-signal:#1A0B02;
+  --ok:#5CC38A; --warn:#E0B34C; --bad:#FF7F73; --info:#7DB0EE; --violet:#B39BF0;
+  --side:#08100C; --side-ink:#B5CCBC; --side-line:#1B2D22;
+  --contour:#223229; --water:#1F4558; --area:#14251C;
+  --t-fire:#FF7A3D; --t-log:#C48A52; --t-wild:#AE8BEA; --t-deg:#E0B33A; --t-enc:#3CB4C8; --t-dmg:#8FA1AA; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0C1511; --surface:#121D17; --raised:#17251D; --ink:#E4EEE7; --ink2:#9AB0A2; --line:#26372D; --line2:#1D2C23;
+  --pine:#58B98A; --on-pine:#07140D; --pine-soft:#173226; --signal:#FF8B4A; --on-signal:#1A0B02;
+  --ok:#5CC38A; --warn:#E0B34C; --bad:#FF7F73; --info:#7DB0EE; --violet:#B39BF0;
+  --side:#08100C; --side-ink:#B5CCBC; --side-line:#1B2D22;
+  --contour:#223229; --water:#1F4558; --area:#14251C;
+  --t-fire:#FF7A3D; --t-log:#C48A52; --t-wild:#AE8BEA; --t-deg:#E0B33A; --t-enc:#3CB4C8; --t-dmg:#8FA1AA; color-scheme:dark}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 var(--f-b)}
+*{box-sizing:border-box}
+h1,h2,h3,h4,p{margin:0}
+h1,h2{font-family:var(--f-d);font-weight:600;letter-spacing:.01em;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+.mono{font-family:var(--f-m);font-size:12px}
+.muted{color:var(--ink2)}
+.ic{flex:none}
+:focus-visible{outline:2px solid var(--signal);outline-offset:2px}
+
+/* prototype strip */
+.proto{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;display:flex;gap:.6rem 1rem;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:.45rem 16px;background:var(--ink);color:var(--bg);font-size:12px}
+.proto b{font-family:var(--f-m);font-weight:500;letter-spacing:.06em;text-transform:uppercase}
+.seg{display:inline-flex;border:1px solid color-mix(in srgb,var(--bg) 35%,transparent);border-radius:8px;overflow:hidden}
+.seg button{background:transparent;color:var(--bg);border:0;padding:.3rem .8rem;cursor:pointer;font-weight:600;font-size:12px}
+.seg button[aria-pressed="true"]{background:var(--bg);color:var(--ink)}
+.proto .lnk{background:none;border:0;color:var(--bg);cursor:pointer;text-decoration:underline;font-size:12px}
+
+/* shell */
+.app{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:calc(100vh - 44px)}
+.side{position:sticky;top:calc(env(safe-area-inset-top,0px) + 40px);height:calc(100vh - 44px);background:var(--side);color:var(--side-ink);display:flex;flex-direction:column;padding:20px 12px;gap:18px}
+.brand{display:flex;align-items:center;gap:.55rem;font-family:var(--f-d);font-size:24px;font-weight:700;letter-spacing:.02em;color:#fff}
+.brand svg{color:#7FD3A5}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{display:flex;align-items:center;gap:.7rem;background:none;border:0;color:inherit;text-align:left;padding:.65rem .8rem;border-radius:8px;cursor:pointer;font-weight:500;position:relative}
+.nav button:hover{background:color-mix(in srgb,#fff 8%,transparent)}
+.nav button[aria-current="page"]{background:color-mix(in srgb,#7FD3A5 18%,transparent);color:#fff}
+.nav .bdg{margin-left:auto;background:var(--signal);color:var(--on-signal);font:600 11px var(--f-m);border-radius:999px;padding:0 .4rem;min-width:18px;text-align:center}
+.me{margin-top:auto;border-top:1px solid var(--side-line);padding-top:14px;font-size:12.5px;display:grid;gap:2px}
+.me b{color:#fff;font-size:13.5px}
+.work{min-width:0;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:18px 24px 6px}
+.top h1{font-size:34px;line-height:1.05}
+.top p{color:var(--ink2);font-size:13px}
+.tools{display:flex;gap:.6rem;align-items:center}
+.main{padding:14px 24px 40px}
+.iconbtn{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--raised);cursor:pointer}
+.iconbtn .bdg{position:absolute;top:-6px;right:-6px;background:var(--signal);color:var(--on-signal);font:600 10.5px var(--f-m);border-radius:999px;padding:0 .35rem;min-width:18px;text-align:center}
+.chip{display:inline-flex;align-items:center;gap:.4rem;border:1px solid var(--line);border-radius:999px;padding:.25rem .7rem;font-size:12px;font-weight:600;background:var(--raised)}
+.chip.off{border-color:var(--signal);color:var(--signal)}
+
+@media (max-width:860px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .side{position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;z-index:25;flex-direction:row;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));gap:0;border-top:1px solid var(--side-line)}
+  .side .brand,.side .me{display:none}
+  .nav{flex-direction:row;width:100%;overflow-x:auto;gap:2px}
+  .nav button{flex:1 0 auto;flex-direction:column;gap:2px;font-size:11px;padding:.45rem .6rem;min-width:62px;align-items:center}
+  .nav .bdg{position:absolute;top:2px;right:8px;margin:0}
+  .top{padding:14px 16px 4px}.top h1{font-size:28px}
+  .main{padding:10px 16px 96px}
+}
+
+/* primitives */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.stack{display:grid;gap:16px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.row.sb{justify-content:space-between}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+.split{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:980px){.split{grid-template-columns:minmax(0,1fr)}}
+.sec{font-family:var(--f-d);font-size:21px;font-weight:600;letter-spacing:.02em}
+.sec small{font:500 12px var(--f-b);color:var(--ink2);margin-left:.5rem;letter-spacing:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:40px;padding:.5rem 1rem;border-radius:8px;border:1px solid var(--line);background:var(--raised);font-weight:600;font-size:13px;cursor:pointer}
+.btn:hover{border-color:var(--ink2)}
+.btn.pri{background:var(--pine);color:var(--on-pine);border-color:var(--pine)}
+.btn.sig{background:var(--signal);color:var(--on-signal);border-color:var(--signal)}
+.btn.bad{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 50%,var(--line))}
+.btn.sm{min-height:32px;padding:.25rem .65rem;font-size:12px}
+.btn.lg{min-height:46px;padding:.65rem 1.3rem;font-size:14px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.pill{display:inline-flex;align-items:center;gap:.35rem;font:600 11.5px var(--f-b);padding:.15rem .6rem;border-radius:999px;background:color-mix(in srgb,var(--c) 15%,transparent);color:var(--c);white-space:nowrap}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--c)}
+.tbadge{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:8px;background:var(--tc);color:#fff;font:500 12px var(--f-m);flex:none}
+.err{color:var(--bad);font-size:12.5px;font-weight:600}
+.note{font-size:12.5px;color:var(--ink2)}
+.empty{padding:28px;text-align:center;color:var(--ink2);border:1px dashed var(--line);border-radius:12px}
+
+/* forms */
+.form{display:grid;gap:16px;max-width:640px}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend,.fld>span{font-weight:600;font-size:12.5px;margin-bottom:6px;display:block;padding:0}
+.fld{display:grid;gap:2px;min-width:0}
+input[type=text],input[type=email],input[type=password],input[type=date],input[type=time],input[type=datetime-local],select,textarea{width:100%;min-height:42px;padding:.55rem .75rem;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
+textarea{resize:vertical}
+.typegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.typeopt{display:flex;align-items:center;gap:.6rem;border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;cursor:pointer;background:var(--raised)}
+.typeopt input{position:absolute;opacity:0;pointer-events:none}
+.typeopt:has(input:checked){border-color:var(--pine);box-shadow:0 0 0 2px color-mix(in srgb,var(--pine) 30%,transparent)}
+.typeopt:has(input:focus-visible){outline:2px solid var(--signal)}
+.phprev{margin-top:8px;font-size:12.5px;color:var(--ink2)}
+.phprev img{display:block;max-width:100%;max-height:200px;border-radius:8px;border:1px solid var(--line)}
+.gps{display:grid;gap:6px;justify-items:start}
+.checks{display:flex;flex-wrap:wrap;gap:8px}
+.checks label{display:inline-flex;align-items:center;gap:.4rem;border:1px solid var(--line);border-radius:8px;padding:.35rem .6rem;background:var(--raised);font-size:13px}
+.radios{display:flex;gap:8px;flex-wrap:wrap}
+.radios label{display:inline-flex;align-items:center;gap:.4rem;border:1px solid var(--line);border-radius:8px;padding:.4rem .7rem;background:var(--raised);cursor:pointer}
+
+/* lists and tables */
+.list{display:grid;gap:10px}
+.rc{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:start;text-align:left;width:100%;cursor:pointer}
+.rc:hover{border-color:var(--ink2)}
+.rc h4{font-size:14.5px;font-weight:600}
+.rc p{color:var(--ink2);font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rc .meta{font:400 11.5px var(--f-m);color:var(--ink2);margin-top:4px}
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th{font:600 11px var(--f-b);letter-spacing:.07em;text-transform:uppercase;color:var(--ink2);text-align:left;padding:.65rem .8rem;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:.65rem .8rem;border-bottom:1px solid var(--line2);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tr.click{cursor:pointer}tr.click:hover td{background:color-mix(in srgb,var(--pine) 6%,transparent)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.off-row td{opacity:.5;text-decoration:line-through}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:.55rem .8rem;font-weight:600;color:var(--ink2);cursor:pointer;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-color:var(--signal)}
+.fchips{display:flex;gap:6px;flex-wrap:wrap}
+.fchips button{border:1px solid var(--line);background:var(--raised);border-radius:999px;padding:.3rem .8rem;font-size:12.5px;font-weight:600;cursor:pointer}
+.fchips button[aria-pressed="true"]{background:var(--pine);color:var(--on-pine);border-color:var(--pine)}
+
+/* kpi + charts */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kpi{padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.kpi b{display:block;font:600 40px/1 var(--f-d);font-variant-numeric:tabular-nums}
+.kpi span{font-size:12.5px;color:var(--ink2)}
+.kpi.hot{border-color:var(--signal)}.kpi.hot b{color:var(--signal)}
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:minmax(110px,170px) minmax(0,1fr) 28px;gap:10px;align-items:center;font-size:13px}
+.bar i{display:block;height:12px;border-radius:3px;background:var(--c,var(--pine));min-width:3px}
+.bar em{font:normal 500 12px var(--f-m);text-align:right}
+.week{display:flex;align-items:flex-end;gap:10px;height:120px}
+.week div{flex:1;display:grid;gap:4px;justify-items:center;align-content:end;height:100%;font-size:11px;color:var(--ink2)}
+.week i{display:block;width:100%;max-width:34px;background:var(--pine);opacity:.45;border-radius:3px 3px 0 0}
+.week div:last-child i{opacity:1}
+.week b{font:500 11px var(--f-m);color:var(--ink)}
+
+/* progress */
+.prog .segs{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.prog .segs i{height:6px;border-radius:3px;background:var(--line)}
+.prog .segs i.on{background:var(--pine)}.prog .segs i.rej{background:var(--bad)}
+.prog-l{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;margin-top:5px;color:var(--ink2)}
+.prog-l b{color:var(--ink)}
+.tl{display:grid;gap:0;position:relative;margin:0;padding:0;list-style:none}
+.tl li{display:grid;grid-template-columns:14px minmax(0,1fr);gap:10px;padding-bottom:14px;position:relative}
+.tl li::before{content:"";position:absolute;left:6px;top:14px;bottom:0;width:2px;background:var(--line)}
+.tl li:last-child::before{display:none}
+.tl li i{width:14px;height:14px;border-radius:50%;background:var(--c);margin-top:3px;border:3px solid var(--surface);box-shadow:0 0 0 1px var(--c)}
+.tl b{font-size:13px}.tl .mono{color:var(--ink2)}
+.tl p{font-size:13px;margin-top:2px}
+
+/* map */
+.map{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:var(--area)}
+.m-cont path{fill:none;stroke:var(--contour);stroke-width:1}
+.m-water{fill:none;stroke:var(--water);stroke-width:5;stroke-linecap:round;opacity:.8}
+.m-area{fill:color-mix(in srgb,var(--pine) 9%,transparent);stroke:var(--pine);stroke-width:1.5;stroke-dasharray:6 4}
+.m-lbl{font:500 12px var(--f-m);fill:var(--pine);letter-spacing:.05em;text-transform:uppercase}
+.m-route{fill:none;stroke:var(--info);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.m-cp{fill:var(--raised);stroke:var(--pine);stroke-width:2}.m-cp.on{fill:var(--pine)}
+.m-cpt{font:500 9px var(--f-m);fill:var(--ink2)}
+.m-pin circle.b{fill:var(--tc);stroke:var(--raised);stroke-width:2}
+.m-pin text{font:500 9px var(--f-m);fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.m-pin.dim{opacity:.45}
+.m-pin[data-a]{cursor:pointer}
+.m-sel{fill:none;stroke:var(--signal);stroke-width:2.5}
+.m-me{fill:var(--signal);stroke:var(--raised);stroke-width:3}
+.m-pulse{fill:none;stroke:var(--signal);stroke-width:2;transform-box:fill-box;transform-origin:center;animation:pulse 1.8s ease-out infinite}
+@keyframes pulse{from{transform:scale(.6);opacity:1}to{transform:scale(2.4);opacity:0}}
+@media (prefers-reduced-motion:reduce){.m-pulse{animation:none}}
+.m-ui{font:500 10px var(--f-m);fill:var(--ink2)}.m-ui-l{stroke:var(--ink2);stroke-width:2}
+.legend{display:grid;gap:6px;font-size:12.5px}
+.legend span{display:flex;align-items:center;gap:.5rem}
+.legend .tbadge{width:22px;height:22px;font-size:10px;border-radius:5px}
+
+/* photo tile */
+.ph{position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(160deg,color-mix(in srgb,var(--pine) 55%,#000) 0,color-mix(in srgb,var(--pine) 25%,var(--area)) 100%)}
+.ph svg{position:absolute;inset:0;width:100%;height:100%}
+.ph img{width:100%;height:100%;object-fit:cover}
+.ph figcaption{position:absolute;left:8px;bottom:6px;right:8px;font:500 10.5px var(--f-m);color:#fff;text-shadow:0 1px 2px #000a}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+
+/* drawer + toast */
+.drawer{position:fixed;inset:0;z-index:50;display:flex;justify-content:flex-end;background:color-mix(in srgb,var(--ink) 45%,transparent)}
+.dpanel{width:min(540px,100%);height:100%;background:var(--surface);overflow:auto;padding-bottom:env(safe-area-inset-bottom,0px);display:flex;flex-direction:column}
+.dhead{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top,0px)) 16px 12px;background:var(--surface);border-bottom:1px solid var(--line)}
+.dhead h2{font-size:26px}
+.dbody{padding:16px;display:grid;gap:18px}
+.dbody h4{font:600 11px var(--f-b);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);margin-bottom:8px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:13px}
+.kv dt{color:var(--ink2)}.kv dd{margin:0}
+.toasts{position:fixed;left:0;right:0;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:60;display:grid;gap:8px;justify-items:center;pointer-events:none;padding:0 16px}
+@media (min-width:861px){.toasts{bottom:24px}}
+.toast{background:var(--ink);color:var(--bg);padding:.65rem 1rem;border-radius:10px;font-weight:600;font-size:13px;max-width:460px}
+.toast.bad{background:var(--bad);color:#fff}
+
+/* login */
+.login{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:calc(100vh - 44px)}
+.login-brand{position:relative;overflow:hidden;background:var(--side);color:#E3F0E7;padding:40px;display:flex;flex-direction:column;gap:18px;justify-content:center}
+.login-brand .topo{position:absolute;inset:0;width:100%;height:100%;opacity:.5}
+.login-brand .topo path{fill:none;stroke:#2E5A43;stroke-width:1}
+.login-brand>*:not(.topo){position:relative}
+.login-brand h1{font-size:clamp(38px,5vw,60px);line-height:1;color:#fff;max-width:14ch}
+.login-brand p{max-width:44ch;color:#B9D2C1}
+.facts{display:flex;gap:28px;flex-wrap:wrap;margin:6px 0 0}
+.facts dt{font:600 30px var(--f-d);color:#7FD3A5}.facts dd{margin:0;font-size:12px;color:#9DBBA6;max-width:20ch}
+.login-form{padding:40px;display:grid;align-content:center;gap:18px;max-width:480px;width:100%;margin:0 auto}
+.login-form h2{font-size:34px}
+.demo{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:860px){.login{grid-template-columns:minmax(0,1fr)}.login-brand{padding:28px 16px}.login-form{padding:24px 16px 40px}}
+</style>
+<div id="root"></div>
+<div id="drawer" class="drawer" hidden></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script>
+(()=>{
+'use strict';
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NOW=Date.now(), TZ={timeZone:'Asia/Jakarta'};
+const fmtD=t=>new Date(t).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric',...TZ});
+const fmtT=t=>new Date(t).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',hour12:false,...TZ}).replace('.',':');
+const fmtDT=t=>fmtD(t)+', '+fmtT(t);
+const ago=(d,h,m)=>{const x=new Date(NOW-d*864e5);x.setHours(h,m||0,0,0);return +x};
+const first=n=>String(n).split(' ')[0];
+const uuid=()=>'xxxxxxxx-xxxx-4xxx'.replace(/x/g,()=>(Math.random()*16|0).toString(16));
+const dur=ms=>{const s=Math.max(0,Math.floor(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return (h?h+':':'')+String(m).padStart(h?2:1,'0')+':'+String(s%60).padStart(2,'0')};
+
+const I={
+ home:'<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+ map:'<path d="M9 4l6 2 6-2v14l-6 2-6-2-6 2V6z"/><path d="M9 4v14M15 6v14"/>',
+ flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+ route:'<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/>',
+ sync:'<path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/>',
+ bell:'<path d="M6 17v-6a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>',
+ users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+ db:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+ x:'<path d="M6 6l12 12M18 6L6 18"/>',
+ cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+ pin:'<path d="M12 21s7-6 7-11.5a7 7 0 0 0-14 0C5 15 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+ chart:'<path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/>',
+ list:'<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+ shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+ down:'<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+ off:'<path d="M3 3l18 18M5.5 12.5a7 7 0 0 1 3-1.7M16 12a7 7 0 0 1 2.5 1.5M9 16a4 4 0 0 1 4.5-.8M12 19h.01"/>',
+ out:'<path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/>',
+ play:'<path d="M7 4l13 8-13 8z"/>'
+};
+const ic=(n,s=18)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]||''}</svg>`;
+const logo=()=>`<svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l11 4v9c0 7-5 12-11 15C10 27 5 22 5 15V6z" fill="currentColor" opacity=".2"/><path d="M16 2l11 4v9c0 7-5 12-11 15C10 27 5 22 5 15V6z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8l5 7h-3l4 5H10l4-5h-3z" fill="currentColor"/></svg>`;
+
+/* ---------- referensi ---------- */
+const TYPES={fire:{n:'Kebakaran hutan',c:'--t-fire',s:'KH'},log:{n:'Dugaan illegal logging',c:'--t-log',s:'IL'},wild:{n:'Ancaman satwa liar',c:'--t-wild',s:'SL'},deg:{n:'Degradasi lahan',c:'--t-deg',s:'DL'},enc:{n:'Perambahan',c:'--t-enc',s:'PB'},dmg:{n:'Kerusakan lingkungan',c:'--t-dmg',s:'KL'}};
+const tinfo=id=>TYPES[id]||{n:id,c:'--t-dmg',s:String(id).slice(0,2).toUpperCase()};
+const tbadge=id=>`<span class="tbadge" style="--tc:var(${tinfo(id).c})" title="${esc(tinfo(id).n)}">${tinfo(id).s}</span>`;
+const STAT=['Reported','Under Verification','Verified','Assigned','Investigation/Response','Monitoring','Resolved'];
+const SC={Reported:'--ink2','Under Verification':'--warn',Verified:'--info',Assigned:'--info','Investigation/Response':'--signal',Monitoring:'--violet',Resolved:'--ok',Rejected:'--bad'};
+const pill=(s,c)=>`<span class="pill" style="--c:var(${c||SC[s]||'--ink2'})">${esc(s)}</span>`;
+const RISK={Rendah:{w:1,c:'--ok'},Sedang:{w:2,c:'--warn'},Tinggi:{w:3,c:'--signal'},Kritis:{w:4,c:'--bad'}};
+const riskPill=r=>r?pill(r,RISK[r]?RISK[r].c:'--ink2'):'<span class="muted">Belum dinilai</span>';
+
+const AREAS=[{id:'A',name:'Blok Cikole',ha:412,on:1,c:[200,170]},{id:'B',name:'Blok Burangrang',ha:530,on:1,c:[520,190]},{id:'C',name:'Blok Situgunung',ha:690,on:1,c:[400,390]}];
+const CPS=[
+ ['CP-01','Pos Jaga Timur','A',110,100],['CP-02','Mata Air','A',210,90],['CP-03','Pertigaan Jalur','A',270,170],['CP-04','Pohon Tua','A',150,220],
+ ['CP-05','Pos Jaga Barat','B',400,110],['CP-06','Punggungan','B',520,90],['CP-07','Aliran Sungai','B',620,160],['CP-08','Lereng Selatan','B',500,260],
+ ['CP-09','Gerbang Utara','C',160,350],['CP-10','Padang Rumput','C',300,420],['CP-11','Jalur Satwa','C',500,400],['CP-12','Tebing Timur','C',650,330]
+].map(a=>({id:a[0],n:a[1],a:a[2],x:a[3],y:a[4],on:1}));
+const cp=id=>CPS.find(c=>c.id===id)||{n:id,x:0,y:0};
+const area=id=>AREAS.find(a=>a.id===id)||{name:id,c:[400,260]};
+const cpIds=a=>CPS.filter(c=>c.a===a).map(c=>c.id);
+const lat=y=>(-6.74-y*0.00012).toFixed(5), lon=x=>(107.6+x*0.00012).toFixed(5);
+const coord=(x,y)=>lat(y)+', '+lon(x);
+
+/* ---------- state ---------- */
+const S={role:null,me:null,view:'',authTab:'in',off:false,act:null,q:'',cf:'all',syncF:'all',mtab:'areas',justSent:null,
+ mf:{type:'all',status:'all',period:'all',route:1,cp:1,inc:1,heat:0,sel:null},
+ users:[
+  {id:'u1',name:'Sari Wulandari',email:'sari.w@mail.id',role:'citizen',on:1},
+  {id:'u2',name:'Andi Firmansyah',email:'andi.f@mail.id',role:'citizen',on:1},
+  {id:'u3',name:'Budi Santoso',email:'budi.s@forestguard.id',role:'ranger',on:1},
+  {id:'u4',name:'Agus Pratama',email:'agus.p@forestguard.id',role:'ranger',on:1},
+  {id:'u5',name:'Rini Hartati',email:'rini.h@forestguard.id',role:'ranger',on:1},
+  {id:'u6',name:'Dewi Anggraini',email:'dewi.a@forestguard.id',role:'admin',on:1},
+  {id:'u7',name:'Yoga Permana',email:'yoga.p@forestguard.id',role:'ranger',on:0}],
+ master:{areas:AREAS,cps:CPS,types:Object.keys(TYPES).map(k=>({id:k,n:TYPES[k].n,on:1})),risks:Object.keys(RISK).map(k=>({id:k,n:k,on:1})),statuses:STAT.concat('Rejected').map(k=>({id:k,n:k,on:1}))},
+ cases:[],patrols:[],notifs:[],sync:[],week:[1,0,2,1,3,1,2]};
+let nid=0, pendingPhoto=null, pendingGps=null;
+const U=id=>S.users.find(u=>u.id===id)||{name:'(dihapus)',role:'citizen'};
+const ADMIN='u6';
+
+function seedCase(o){
+  const c={id:'FG-'+String(o.n).padStart(4,'0'),type:o.type,area:o.area,x:o.x,y:o.y,desc:o.desc,by:o.by,at:ago(o.days,o.h,o.m||0),status:'Reported',risk:o.risk||null,rangers:o.rg||[],notes:[],photos:[],hist:[],sync:'ok',reason:null};
+  c.hist.push({s:'Reported',by:o.by,t:c.at,note:''});
+  const path=o.st==='Rejected'?['Under Verification','Rejected']:STAT.slice(1,STAT.indexOf(o.st)+1);
+  let t=c.at;
+  path.forEach(s=>{
+    t+=40*6e4;
+    const rg=['Investigation/Response','Monitoring'].includes(s);
+    const note=s==='Rejected'?o.reason:s==='Resolved'?o.res:(s==='Investigation/Response'||s==='Monitoring')?o.note:s==='Assigned'?'Ditugaskan: '+(o.rg||[]).map(i=>first(U(i).name)).join(', '):'';
+    c.hist.push({s,by:rg?(o.rg||[ADMIN])[0]:ADMIN,t,note:note||''});
+    if(rg&&o.note)c.notes.push({by:o.rg[0],t,text:o.note});
+  });
+  c.status=o.st; c.reason=o.reason||null; return c;
+}
+S.cases=[
+ {n:405,type:'fire',area:'A',x:260,y:210,desc:'Api menjalar di semak kering dekat pertigaan jalur. Terlihat dari pos jaga.',by:'u1',days:9,h:15,st:'Resolved',risk:'Tinggi',rg:['u4'],note:'Api kecil, dipadamkan bersama warga.',res:'Api padam total. Area dipantau tiga hari berikutnya.'},
+ {n:406,type:'wild',area:'C',x:460,y:430,desc:'Jerat kawat di jalur satwa, dua titik berdekatan.',by:'u5',days:7,h:8,st:'Resolved',risk:'Sedang',rg:['u5'],note:'Jerat dilepas dan dilaporkan.',res:'Jerat diamankan sebagai barang bukti.'},
+ {n:407,type:'dmg',area:'B',x:450,y:240,desc:'Katanya ada kerusakan besar di tepi sungai.',by:'u1',days:5,h:10,st:'Rejected',reason:'Lokasi berada di luar kawasan dan foto tidak menunjukkan kerusakan.'},
+ {n:408,type:'log',area:'C',x:200,y:360,desc:'Bekas tebangan baru, serbuk kayu masih basah, ada jejak roda motor.',by:'u3',days:4,h:9,st:'Monitoring',risk:'Tinggi',rg:['u4'],note:'Pos pantau dipasang di jalur keluar. Tidak ada aktivitas baru 2 hari.'},
+ {n:409,type:'deg',area:'C',x:610,y:380,desc:'Longsor kecil di lereng setelah hujan, akar pohon terbuka.',by:'u2',days:3,h:13,st:'Assigned',risk:'Sedang',rg:['u5']},
+ {n:410,type:'wild',area:'C',x:330,y:400,desc:'Jerat kawat ditemukan di jalur satwa saat patroli rutin.',by:'u3',days:2,h:7,m:40,st:'Verified',risk:'Sedang'},
+ {n:411,type:'enc',area:'A',x:130,y:190,desc:'Pembukaan lahan baru berpagar bambu, sekitar 0,5 ha.',by:'u1',days:1,h:16,st:'Reported'},
+ {n:412,type:'fire',area:'B',x:560,y:150,desc:'Asap tebal dari lereng barat, terlihat dari jalur pendakian. Api kecil di sela pepohonan.',by:'u1',days:0,h:8,st:'Investigation/Response',risk:'Tinggi',rg:['u3'],note:'Tiba di lokasi 09:40, api sudah menyebar ±0,3 ha. Koordinasi dengan masyarakat peduli api.'},
+ {n:413,type:'log',area:'A',x:200,y:120,desc:'Terdengar gergaji mesin sejak pagi dan ada tumpukan kayu baru di dekat sungai.',by:'u2',days:0,h:11,m:5,st:'Under Verification'},
+ {n:414,type:'enc',area:'B',x:480,y:120,desc:'Gubuk baru dan bekas pembakaran lahan di tepi jalur.',by:'u2',days:0,h:12,m:30,st:'Reported'}
+].map(seedCase);
+
+function buildRoute(ids){
+  const c=ids.map(cp),pts=[],s0={x:c[0].x-35,y:c[0].y+28};pts.push(s0);let prev=s0;
+  c.forEach((q,k)=>{for(let j=1;j<=3;j++){const t=j/4;pts.push({x:prev.x+(q.x-prev.x)*t+Math.sin(k*3+j*2)*9,y:prev.y+(q.y-prev.y)*t+Math.cos(k*2+j*3)*9})}pts.push({x:q.x,y:q.y});prev=q});
+  return pts;
+}
+function donePatrol(o){
+  const ids=cpIds(o.area),st=o.at+6e5;
+  return {id:o.id,rg:o.rg,area:o.area,at:o.at,cps:ids,st:'Selesai',start:st,end:st+o.dur*6e4,dist:o.dist,
+    checked:ids.map((c,i)=>({cp:c,at:st+(i+1)*o.dur*6e4/(ids.length+1)})),obs:o.obs||[],route:buildRoute(ids)};
+}
+S.patrols=[
+ {id:'P-101',rg:'u3',area:'B',at:ago(0,15,0),cps:cpIds('B'),st:'Ditugaskan',checked:[],obs:[],route:[]},
+ {id:'P-102',rg:'u5',area:'C',at:ago(-1,7,30),cps:cpIds('C'),st:'Ditugaskan',checked:[],obs:[],route:[]},
+ donePatrol({id:'P-100',rg:'u3',area:'A',at:ago(1,7,0),dur:142,dist:6.4,obs:[
+   {cat:'Aktivitas mencurigakan',note:'Pagar bambu baru di tepi jalur, belum ada orang.',at:ago(1,8,10),photo:1,x:130,y:190},
+   {cat:'Kondisi hutan',note:'Semak kering di sekitar pertigaan, rawan terbakar.',at:ago(1,8,50),photo:0,x:270,y:170}]}),
+ donePatrol({id:'P-099',rg:'u4',area:'C',at:ago(2,6,30),dur:171,dist:7.9,obs:[{cat:'Temuan satwa',note:'Jejak kaki macan tutul di tepi sungai.',at:ago(2,9,0),photo:1,x:300,y:420}]}),
+ donePatrol({id:'P-098',rg:'u3',area:'B',at:ago(4,7,0),dur:128,dist:5.8}),
+ donePatrol({id:'P-097',rg:'u5',area:'A',at:ago(5,7,0),dur:110,dist:4.6}),
+ donePatrol({id:'P-096',rg:'u4',area:'B',at:ago(7,6,45),dur:190,dist:8.2})
+];
+const mkN=(to,text,days,h,read,cid)=>({id:++nid,to,text,at:ago(days,h),read,cid:cid||null});
+S.notifs=[
+ mkN('u6','Laporan baru FG-0414: Perambahan di Blok Burangrang.',0,12,0,'FG-0414'),
+ mkN('u6','Laporan baru FG-0413: Dugaan illegal logging di Blok Cikole.',0,11,0,'FG-0413'),
+ mkN('u6','Ranger Budi Santoso memperbarui kasus FG-0412.',0,10,1,'FG-0412'),
+ mkN('u3','Patroli P-101 di Blok Burangrang ditugaskan untuk hari ini 15:00.',0,9,0),
+ mkN('u3','Kasus FG-0412 ditugaskan kepada Anda.',0,8,1,'FG-0412'),
+ mkN('u1','Laporan FG-0412 kini berstatus Investigation/Response.',0,9,0,'FG-0412'),
+ mkN('u1','Laporan FG-0407 ditolak: lokasi di luar kawasan.',5,14,1,'FG-0407')
+];
+const mkS=(kind,label,st,days,h,err,cid)=>({id:++nid,kind,label,uuid:uuid(),at:ago(days,h),st,err:err||'',cid:cid||null});
+S.sync=[
+ mkS('Observasi','Observasi P-100: bekas pagar bambu','synced',1,8),
+ mkS('Checkpoint','CP-04 Pohon Tua (P-100)','synced',1,9),
+ mkS('Patroli','Patroli P-100 selesai','synced',1,9),
+ mkS('Foto','foto_p100_obs1.jpg','synced',1,8),
+ mkS('Observasi','Observasi P-100: semak kering','pending',0,7),
+ mkS('Checkpoint','CP-02 Mata Air (P-100)','pending',0,7),
+ mkS('Foto','foto_fg0411_rev.jpg · 7,2 MB','failed',0,6,'Ukuran foto melebihi batas 5 MB. Kompres lalu coba ulang.')
+];
+
+/* ---------- helpers ---------- */
+function toast(msg,bad){const t=document.createElement('div');t.className='toast'+(bad?' bad':'');t.textContent=msg;$('#toasts').appendChild(t);setTimeout(()=>t.remove(),3200)}
+const adminIds=()=>S.users.filter(u=>u.role==='admin'&&u.on).map(u=>u.id);
+function notify(to,text,cid){[].concat(to).forEach(u=>S.notifs.unshift({id:++nid,to:u,text,at:Date.now(),read:false,cid:cid||null}))}
+const unread=()=>S.notifs.filter(n=>n.to===S.me&&!n.read).length;
+const vis=c=>c.sync!=='pending';
+const isActive=c=>c.status!=='Resolved'&&c.status!=='Rejected';
+function addSync(kind,label,cid){
+  const it={id:++nid,kind,label,uuid:uuid(),at:Date.now(),st:S.off?'pending':'synced',err:'',cid:cid||null};
+  S.sync.unshift(it);return it;
+}
+function setStatus(c,s,by,note){
+  c.hist.push({s,by,t:Date.now(),note:note||''});c.status=s;
+  const rep=U(c.by);
+  if(rep.role==='citizen'){
+    notify(c.by,s==='Rejected'?`Laporan ${c.id} ditolak: ${note}`:s==='Resolved'?`Kasus ${c.id} telah selesai ditangani.`:`Laporan ${c.id} kini berstatus ${s}.`,c.id);
+  }
+}
+function nowLocal(){const d=new Date(),p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`}
+
+/* ---------- peta (skematik, tanpa tile eksternal) ---------- */
+const POLY={A:'60,60 320,40 350,210 220,290 70,250',B:'350,45 640,80 720,240 520,310 360,215',C:'90,300 230,310 520,325 700,265 745,440 420,495 120,455'};
+const LBL={A:[86,84],B:[380,70],C:[120,332]};
+let CONT=null;
+function contours(){
+  if(CONT)return CONT;let s='';
+  [[170,150,5],[540,170,6],[430,400,6],[720,400,3],[90,400,3]].forEach(([cx,cy,n])=>{
+    for(let k=1;k<=n;k++){const r=22+k*24;let d='';
+      for(let i=0;i<64;i++){const a=i/64*Math.PI*2,rr=r*(1+.16*Math.sin(3*a+cx)+.09*Math.sin(5*a+k));
+        d+=(i?'L':'M')+(cx+Math.cos(a)*rr*1.25).toFixed(1)+' '+(cy+Math.sin(a)*rr).toFixed(1)}
+      s+=`<path d="${d}Z"/>`}});
+  return CONT=s;
+}
+function mapSVG(o){
+  o=o||{};const vb=o.vb||[0,0,800,520],P=[];
+  P.push(`<rect x="-100" y="-100" width="1000" height="720" fill="var(--area)"/><g class="m-cont">${contours()}</g>`);
+  P.push('<path class="m-water" d="M20 300 C150 262 250 332 380 292 S600 202 790 242"/>');
+  Object.keys(POLY).forEach(k=>{P.push(`<polygon class="m-area" points="${POLY[k]}"/><text class="m-lbl" x="${LBL[k][0]}" y="${LBL[k][1]}">${esc(area(k).name)}</text>`)});
+  const cs=o.cases||[];
+  if(o.heat){P.push('<defs><radialGradient id="hg"><stop offset="0" stop-color="var(--signal)" stop-opacity=".55"/><stop offset="1" stop-color="var(--signal)" stop-opacity="0"/></radialGradient></defs>');
+    cs.filter(isActive).forEach(c=>{const w=RISK[c.risk]?RISK[c.risk].w:1;P.push(`<circle cx="${c.x}" cy="${c.y}" r="${50+w*16}" fill="url(#hg)"/>`)})}
+  (o.routes||[]).forEach(r=>{if(r.pts&&r.pts.length>1)P.push(`<polyline class="m-route" points="${r.pts.map(p=>p.x.toFixed(0)+','+p.y.toFixed(0)).join(' ')}" ${r.dash?'stroke-dasharray="7 6" opacity=".7"':''}/>`)});
+  (o.cps||[]).forEach(q=>{const on=(o.done||[]).includes(q.id);P.push(`<rect class="m-cp${on?' on':''}" x="${q.x-6}" y="${q.y-6}" width="12" height="12" rx="3"/>${o.cpLabels?`<text class="m-cpt" x="${q.x+10}" y="${q.y+4}">${q.id}</text>`:''}`)});
+  cs.forEach(c=>{
+    const dim=!isActive(c);
+    P.push(`<g class="m-pin${dim?' dim':''}" transform="translate(${c.x} ${c.y})" ${o.pick?`data-a="mapPick" data-id="${c.id}" tabindex="0" role="button" aria-label="${esc(c.id+' '+tinfo(c.type).n)}"`:''} style="--tc:var(${tinfo(c.type).c})">${o.sel===c.id?'<circle class="m-sel" r="19"/>':''}<circle class="b" r="12"/><text>${tinfo(c.type).s}</text></g>`)});
+  if(o.pos)P.push(`<circle class="m-pulse" cx="${o.pos.x}" cy="${o.pos.y}" r="8"/><circle class="m-me" cx="${o.pos.x}" cy="${o.pos.y}" r="7"/>`);
+  if(o.chrome!==false)P.push('<line class="m-ui-l" x1="620" y1="496" x2="720" y2="496"/><text class="m-ui" x="620" y="486">0</text><text class="m-ui" x="690" y="486">500 m</text><text class="m-ui" x="760" y="40">U</text><path d="M765 46l-6 14h12z" fill="var(--ink2)"/>');
+  return `<svg class="map" viewBox="${vb.join(' ')}" role="img" aria-label="${esc(o.label||'Peta skematik kawasan hutan')}">${P.join('')}</svg>`;
+}
+
+/* ---------- foto bukti (placeholder) ---------- */
+function photoTile(src,cap){
+  if(src)return `<figure class="ph" style="margin:0"><img src="${esc(src)}" alt="${esc(cap)}"><figcaption>${esc(cap)}</figcaption></figure>`;
+  return `<figure class="ph" style="margin:0"><svg viewBox="0 0 120 90" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><g fill="#0b2a1c" opacity=".55"><path d="M10 90l14-40 14 40zM34 90l18-52 18 52zM64 90l12-34 12 34zM88 90l16-44 16 44z"/></g><g fill="#163f2b" opacity=".7"><path d="M-6 90l12-30 12 30zM46 90l10-26 10 26zM100 90l10-28 10 28z"/></g></svg><figcaption>${esc(cap)}</figcaption></figure>`;
+}
+
+/* ---------- komponen status ---------- */
+function progress(c){
+  const rej=c.status==='Rejected',i=rej?-1:STAT.indexOf(c.status);
+  return `<div class="prog"><div class="segs">${STAT.map((s,k)=>`<i class="${rej?(k<2?'rej':''):k<=i?'on':''}"></i>`).join('')}</div><div class="prog-l"><b>${esc(c.status)}</b><span>${rej?'Tidak lolos verifikasi':i<6?'Berikutnya: '+STAT[i+1]:'Kasus ditutup'}</span></div></div>`;
+}
+function reporterLabel(c){
+  const u=U(c.by);
+  if(S.role==='citizen')return 'Anda';
+  if(S.role==='ranger'&&u.role==='citizen')return 'Warga (identitas dirahasiakan)';
+  return esc(u.name)+' · '+(u.role==='citizen'?'Citizen':'Ranger');
+}
+const casesVisible=()=>S.role==='admin'?S.cases.filter(vis):S.role==='ranger'?S.cases.filter(c=>c.rangers.includes(S.me)||c.by===S.me):S.cases.filter(c=>c.by===S.me);
+const mine=()=>S.cases.filter(c=>c.by===S.me).sort((a,b)=>b.at-a.at);
+
+/* ---------- drawer ---------- */
+function openDrawer(title,sub,body){
+  const d=$('#drawer');
+  d.innerHTML=`<div class="dpanel" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="dhead"><div><h2>${esc(title)}</h2><div class="mono muted">${sub||''}</div></div><button class="iconbtn" data-a="closeDrawer" aria-label="Tutup">${ic('x')}</button></div><div class="dbody">${body}</div></div>`;
+  d.hidden=false;
+}
+function closeDrawer(){const d=$('#drawer');d.hidden=true;d.innerHTML=''}
+
+/* ---------- login + shell ---------- */
+const NAV={
+ citizen:[['c-home','Laporan saya','list'],['c-new','Buat laporan','plus']],
+ ranger:[['r-home','Beranda','home'],['r-patrol','Patroli','route'],['r-new','Lapor','flag'],['r-cases','Kasus','shield'],['r-map','Peta','map'],['sync','Sinkron','sync']],
+ admin:[['a-dash','Dasbor','chart'],['a-map','Peta GIS','map'],['a-cases','Kasus','shield'],['a-patrol','Patroli','route'],['a-master','Data master','db'],['a-users','Pengguna','users']]
+};
+const TITLES={'c-home':['Laporan saya','Pantau status laporan yang Anda kirim'],'c-new':['Buat laporan','Kirim dugaan ancaman hutan beserta foto dan lokasi'],
+ 'r-home':['Beranda Ranger','Ringkasan tugas hari ini'],'r-patrol':['Patroli','Penugasan, pelaksanaan, dan riwayat'],'r-new':['Lapor insiden','Catat temuan di lapangan, bisa saat offline'],'r-cases':['Kasus saya','Kasus yang ditugaskan kepada Anda'],'r-map':['Peta tugas','Rute, checkpoint, dan insiden yang ditugaskan'],'sync':['Synchronization Center','Data tertunda, berhasil, dan gagal'],
+ 'a-dash':['Dasbor','Ringkasan patroli dan insiden dari data transaksi'],'a-map':['Peta GIS','Rute, checkpoint, insiden, dan peta risiko'],'a-cases':['Kasus','Verifikasi, penugasan, pemantauan, penyelesaian'],'a-patrol':['Patroli','Penugasan patroli dan riwayatnya'],'a-master':['Data master','Area, checkpoint, tipe insiden, tingkat risiko, status'],'a-users':['Pengguna','Akun dan peran'],'notif':['Notifikasi','Pembaruan untuk alur kerja Anda']};
+const ROLES={citizen:'Citizen',ranger:'Ranger',admin:'Forest Manager / Admin'};
+const DEF={citizen:'u1',ranger:'u3',admin:'u6'};
+
+function protoBar(){
+  return `<div class="proto"><span><b>Prototype</b> · data contoh, belum terhubung ke server</span>${S.role?`<span class="row" style="gap:10px"><span>Lihat sebagai</span><span class="seg">${['citizen','ranger','admin'].map(r=>`<button data-a="setRole" data-r="${r}" aria-pressed="${S.role===r}">${ROLES[r].split(' ')[0]}</button>`).join('')}</span><button class="lnk" data-a="logout">Keluar</button></span>`:''}</div>`;
+}
+function loginView(){
+  const up=S.authTab==='up';
+  return `${protoBar()}<div class="login"><section class="login-brand"><svg class="topo" viewBox="0 0 800 520" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${contours()}</svg>
+  <div class="brand">${logo()}<span>ForestGuard</span></div>
+  <h1>Patroli, laporan, dan tindak lanjut dalam satu catatan.</h1>
+  <p>Sistem pemantauan kawasan hutan untuk Ranger, warga, dan pengelola. Ranger tetap bisa mencatat saat sinyal hilang.</p>
+  <dl class="facts"><div><dt>95,5 juta ha</dt><dd>lahan berhutan Indonesia, 2024 (Kemenhut)</dd></div><div><dt>175,4 ribu ha</dt><dd>deforestasi netto 2024 (Kemenhut)</dd></div></dl>
+  <small class="mono" style="color:#9DBBA6">SDG 15 · Life on Land</small></section>
+  <section class="login-form"><div class="tabs" role="tablist"><button role="tab" data-a="authTab" data-t="in" aria-selected="${!up}">Masuk</button><button role="tab" data-a="authTab" data-t="up" aria-selected="${up}">Daftar sebagai warga</button></div>
+  ${up?`<form class="form" data-form="register" novalidate><h2>Buat akun Citizen</h2>
+    <label class="fld"><span>Nama lengkap</span><input type="text" name="name" autocomplete="name"></label>
+    <label class="fld"><span>Email</span><input type="email" name="email" autocomplete="email"></label>
+    <label class="fld"><span>Kata sandi (min. 8 karakter)</span><input type="password" name="pass" autocomplete="new-password"></label>
+    <div class="err" id="ferr" hidden></div><button class="btn pri lg" type="submit">Daftar dan masuk</button></form>`
+  :`<form class="form" data-form="login" novalidate><h2>Masuk ke ForestGuard</h2>
+    <label class="fld"><span>Email</span><input type="email" name="email" id="li-email" value="budi.s@forestguard.id" autocomplete="username"></label>
+    <label class="fld"><span>Kata sandi</span><input type="password" name="pass" id="li-pass" value="forest123" autocomplete="current-password"></label>
+    <div class="err" id="ferr" hidden></div><button class="btn pri lg" type="submit">Masuk</button>
+    <div><div class="note" style="margin-bottom:6px">Akun contoh, setiap peran mendapat halaman utama dan hak akses berbeda:</div>
+    <div class="demo"><button type="button" class="btn sm" data-a="fillDemo" data-e="sari.w@mail.id">Citizen</button><button type="button" class="btn sm" data-a="fillDemo" data-e="budi.s@forestguard.id">Ranger</button><button type="button" class="btn sm" data-a="fillDemo" data-e="dewi.a@forestguard.id">Admin</button></div></div></form>`}
+  </section></div>`;
+}
+function shell(){
+  const u=U(S.me),nav=NAV[S.role],pend=S.sync.filter(x=>x.st!=='synced').length,t=TITLES[S.view]||['',''];
+  return `${protoBar()}<div class="app"><aside class="side"><div class="brand">${logo()}<span>ForestGuard</span></div>
+  <nav class="nav" aria-label="Menu utama">${nav.map(n=>`<button data-a="nav" data-v="${n[0]}" ${S.view===n[0]?'aria-current="page"':''}>${ic(n[2])}<span>${n[1]}</span>${n[0]==='sync'&&pend?`<span class="bdg">${pend}</span>`:''}</button>`).join('')}</nav>
+  <div class="me"><b>${esc(u.name)}</b><span>${ROLES[S.role]}</span></div></aside>
+  <div class="work"><header class="top"><div><h1>${esc(t[0])}</h1><p>${esc(t[1])}</p></div>
+   <div class="tools">${S.role==='ranger'?`<span class="chip ${S.off?'off':''}">${ic(S.off?'off':'sync',14)} ${S.off?'Offline':'Online'}</span>`:''}
+   <button class="iconbtn" data-a="nav" data-v="notif" aria-label="Notifikasi">${ic('bell')}${unread()?`<span class="bdg">${unread()}</span>`:''}</button></div></header>
+  <main class="main" id="main">${(VIEWS[S.view]||VIEWS[nav[0][0]])()}</main></div></div>`;
+}
+function render(){const r=$('#root');r.innerHTML=S.role?shell():loginView()}
+
+/* ---------- Citizen ---------- */
+function reportCard(c){
+  return `<button class="card rc" data-a="openCase" data-id="${c.id}">${tbadge(c.type)}<div style="min-width:0"><h4>${esc(tinfo(c.type).n)} · ${esc(area(c.area).name)}</h4><p>${esc(c.desc)}</p><div class="meta">${c.id} · ${fmtDT(c.at)}${c.sync==='pending'?' · menunggu sinkronisasi':''}</div><div style="margin-top:10px">${progress(c)}</div></div><span>${pill(c.status)}</span></button>`;
+}
+function cHome(){
+  const m=mine(),act=m.filter(isActive).length,done=m.filter(c=>c.status==='Resolved').length;
+  return `<div class="stack"><div class="card row sb"><div style="max-width:52ch"><h2 style="font-size:28px">Halo, ${esc(first(U(S.me).name))}</h2><p class="muted">Laporkan dugaan ancaman hutan di sekitar Anda. Setiap laporan diperiksa Admin sebelum ditindaklanjuti.</p></div><button class="btn sig lg" data-a="nav" data-v="c-new">${ic('plus')} Buat laporan</button></div>
+  <div class="kpis"><div class="kpi"><b>${m.length}</b><span>Laporan terkirim</span></div><div class="kpi"><b>${act}</b><span>Sedang diproses</span></div><div class="kpi"><b>${done}</b><span>Selesai ditangani</span></div></div>
+  <h3 class="sec">Riwayat laporan</h3><div class="list">${m.map(reportCard).join('')||'<div class="empty">Belum ada laporan.</div>'}</div></div>`;
+}
+function reportForm(role){
+  const types=S.master.types.filter(t=>t.on),ar=S.master.areas.filter(a=>a.on);
+  pendingPhoto=null;pendingGps=null;
+  return `<form class="card form" data-form="report" data-role="${role}" novalidate>
+  ${role==='ranger'&&S.off?`<div class="chip off" style="justify-self:start">${ic('off',14)} Offline: laporan disimpan di perangkat dan dikirim saat koneksi kembali</div>`:''}
+  <fieldset><legend>Jenis kejadian</legend><div class="typegrid">${types.map((t,i)=>`<label class="typeopt"><input type="radio" name="type" value="${t.id}" ${i?'':'checked'}>${tbadge(t.id)}<span>${esc(t.n)}</span></label>`).join('')}</div></fieldset>
+  <label class="fld"><span>Perkiraan area</span><select name="area" id="rf-area">${ar.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label>
+  <label class="fld"><span>Uraian kejadian</span><textarea name="desc" rows="4" placeholder="Apa yang terlihat, sejak kapan, dan perkiraan jarak dari jalur."></textarea></label>
+  <div class="fld"><span>Foto bukti</span><input type="file" id="phfile" accept="image/*" capture="environment" hidden><button type="button" class="btn" data-a="pickPhoto" style="justify-self:start">${ic('cam')} Ambil atau pilih foto</button><div class="phprev" id="phprev">Belum ada foto. JPG atau PNG, maksimal 5 MB.</div></div>
+  <div class="fld"><span>Lokasi GPS</span><div class="gps"><button type="button" class="btn" data-a="getGps">${ic('pin')} Ambil lokasi saat ini</button><div class="mono muted" id="gpsout">Belum diambil</div></div></div>
+  <label class="fld"><span>Waktu kejadian</span><input type="datetime-local" name="when" value="${nowLocal()}"></label>
+  <p class="note">Laporan diperlakukan sebagai dugaan (suspected) sampai diverifikasi Admin. Sistem tidak menentukan kesalahan pihak mana pun.</p>
+  <div class="err" id="ferr" hidden></div><button class="btn pri lg" type="submit" style="justify-self:start">${ic('flag')} Kirim laporan</button></form>`;
+}
+function sentCard(){
+  const c=S.justSent;
+  return `<div class="card form" style="justify-items:start"><span class="pill" style="--c:var(${c.sync==='pending'?'--warn':'--ok'})">${c.sync==='pending'?'Tersimpan di perangkat':'Terkirim'}</span><h2 style="font-size:30px">Laporan ${c.id} dicatat</h2>
+  <p class="muted">${c.sync==='pending'?'Laporan akan dikirim ke server otomatis saat koneksi kembali. Pantau di Synchronization Center.':'Admin akan memverifikasi laporan Anda. Anda mendapat notifikasi setiap status berubah.'}</p>
+  <div class="row"><button class="btn pri" data-a="openCase" data-id="${c.id}">Lihat laporan</button><button class="btn" data-a="newAnother">Buat laporan lain</button></div></div>`;
+}
+const cNew=()=>S.justSent?sentCard():reportForm('citizen');
+function notifView(){
+  const list=S.notifs.filter(n=>n.to===S.me).sort((a,b)=>b.at-a.at);
+  return `<div class="stack" style="max-width:720px"><div class="row sb"><span class="muted">${unread()} belum dibaca</span><button class="btn sm" data-a="readAll">Tandai semua dibaca</button></div>
+  <div class="list">${list.map(n=>`<button class="card rc" style="grid-template-columns:auto minmax(0,1fr) auto;${n.read?'':'border-color:var(--signal)'}" data-a="readNotif" data-id="${n.id}" data-cid="${n.cid||''}"><span class="pill" style="--c:var(${n.read?'--ink2':'--signal'})">${n.read?'Dibaca':'Baru'}</span><div><p style="-webkit-line-clamp:3;color:var(--ink)">${esc(n.text)}</p><div class="meta">${fmtDT(n.at)}</div></div><span></span></button>`).join('')||'<div class="empty">Belum ada notifikasi.</div>'}</div></div>`;
+}
+
+/* ---------- detail kasus (dipakai semua peran) ---------- */
+function caseActions(c){
+  const rangers=S.users.filter(u=>u.role==='ranger'&&u.on);
+  if(S.role==='admin'){
+    if(c.status==='Reported')return `<button class="btn pri" data-a="verifyStart" data-id="${c.id}">Mulai verifikasi</button>`;
+    if(c.status==='Under Verification')return `<form class="form" data-form="verify" data-id="${c.id}"><div class="radios"><label><input type="radio" name="res" value="ok" checked> Terverifikasi</label><label><input type="radio" name="res" value="no"> Tolak laporan</label></div>
+      <label class="fld"><span>Tingkat risiko</span><select name="risk">${Object.keys(RISK).map(r=>`<option ${r==='Sedang'?'selected':''}>${r}</option>`).join('')}</select></label>
+      <label class="fld"><span>Alasan penolakan (wajib jika ditolak)</span><textarea name="reason" rows="2"></textarea></label><div class="err" id="ferr" hidden></div><button class="btn pri" type="submit">Simpan hasil verifikasi</button></form>`;
+    if(c.status==='Verified')return `<form class="form" data-form="assign" data-id="${c.id}"><div class="fld"><span>Tugaskan Ranger</span><div class="checks">${rangers.map(r=>`<label><input type="checkbox" name="rg" value="${r.id}"> ${esc(r.name)}</label>`).join('')}</div></div>
+      <label class="fld"><span>Tingkat risiko</span><select name="risk">${Object.keys(RISK).map(r=>`<option ${r===(c.risk||'Sedang')?'selected':''}>${r}</option>`).join('')}</select></label><div class="err" id="ferr" hidden></div><button class="btn pri" type="submit">Tugaskan Ranger</button></form>`;
+    if(c.status==='Monitoring')return `<form class="form" data-form="resolve" data-id="${c.id}"><label class="fld"><span>Catatan penyelesaian</span><textarea name="note" rows="3"></textarea></label><div class="err" id="ferr" hidden></div><button class="btn pri" type="submit">${ic('check')} Tutup kasus (Resolved)</button></form>`;
+    return `<p class="note">${c.status==='Resolved'||c.status==='Rejected'?'Kasus sudah ditutup.':'Menunggu pembaruan dari Ranger yang ditugaskan.'}</p>`;
+  }
+  if(S.role==='ranger'&&c.rangers.includes(S.me)){
+    if(c.status==='Assigned')return `<button class="btn sig" data-a="rStart" data-id="${c.id}">${ic('play',16)} Mulai verifikasi lapangan</button>`;
+    if(c.status==='Investigation/Response'||c.status==='Monitoring')return `<form class="form" data-form="rupdate" data-id="${c.id}"><label class="fld"><span>Hasil investigasi</span><textarea name="note" rows="3" placeholder="Temuan di lokasi, tindakan, kebutuhan dukungan."></textarea></label>
+      <div class="fld"><span>Foto bukti tambahan (opsional)</span><input type="file" id="upfile" accept="image/*"></div>
+      <label class="fld"><span>Status penanganan</span><select name="st"><option ${c.status==='Investigation/Response'?'selected':''}>Investigation/Response</option><option ${c.status==='Monitoring'?'selected':''}>Monitoring</option></select></label><div class="err" id="ferr" hidden></div><button class="btn pri" type="submit">Kirim pembaruan${S.off?' (disimpan offline)':''}</button></form>`;
+  }
+  return '';
+}
+function caseDetail(id){
+  const c=S.cases.find(x=>x.id===id);if(!c)return;
+  const act=caseActions(c),ph=[`foto_${c.id.toLowerCase()}.jpg`].concat(c.photos.map((p,i)=>p.name));
+  const hist=c.hist.slice().reverse().map(h=>{const who=S.role==='citizen'?(U(h.by).role==='admin'?'Admin':U(h.by).role==='ranger'?'Ranger':'Anda'):esc(U(h.by).name);
+    return `<li style="--c:var(${SC[h.s]||'--ink2'})"><i></i><div><b>${esc(h.s)}</b> <span class="mono">${fmtDT(h.t)} · ${who}</span>${h.note?`<p>${esc(h.note)}</p>`:''}</div></li>`}).join('');
+  openDrawer(c.id,esc(tinfo(c.type).n),`
+   <div class="row">${pill(c.status)}${riskPill(c.risk)}<span class="pill" style="--c:var(--ink2)">Dugaan (suspected)</span></div>
+   <div>${progress(c)}</div>
+   ${c.reason?`<div class="card" style="border-color:var(--bad)"><h4>Alasan penolakan</h4>${esc(c.reason)}</div>`:''}
+   <div><h4>Uraian</h4><p>${esc(c.desc)}</p></div>
+   <dl class="kv"><dt>Area</dt><dd>${esc(area(c.area).name)}</dd><dt>Dilaporkan</dt><dd>${fmtDT(c.at)}</dd><dt>Pelapor</dt><dd>${reporterLabel(c)}</dd><dt>Koordinat</dt><dd class="mono">${coord(c.x,c.y)}</dd>${c.rangers.length?`<dt>Ranger</dt><dd>${c.rangers.map(r=>esc(U(r).name)).join(', ')}</dd>`:''}</dl>
+   <div><h4>Bukti</h4><div class="photos">${ph.map(n=>photoTile(null,n)).join('')}</div></div>
+   <div><h4>Lokasi</h4>${mapSVG({vb:[c.x-140,c.y-95,280,190],cases:[c],chrome:false,label:'Lokasi laporan '+c.id})}</div>
+   ${act?`<div><h4>Tindakan</h4>${act}<p class="note" style="margin-top:8px">Urutan status dikendalikan sistem dan setiap perubahan tercatat.</p></div>`:''}
+   <div><h4>Riwayat status</h4><ul class="tl">${hist}</ul></div>`);
+}
+
+/* ---------- Ranger ---------- */
+const myPatrol=()=>S.patrols.find(p=>p.id===S.act);
+function rHome(){
+  const p=S.patrols.filter(x=>x.rg===S.me&&x.st==='Ditugaskan').sort((a,b)=>a.at-b.at)[0],a=myPatrol();
+  const cs=S.cases.filter(c=>c.rangers.includes(S.me)&&isActive(c)),pend=S.sync.filter(x=>x.st==='pending').length,fail=S.sync.filter(x=>x.st==='failed').length;
+  return `<div class="stack"><div class="grid2">
+  <div class="card stack"><div class="row sb"><h3 class="sec">${a?'Patroli berlangsung':'Patroli berikutnya'}</h3>${a?pill('Berlangsung','--signal'):''}</div>
+   ${(a||p)?`<div><b style="font-size:16px">${(a||p).id} · ${esc(area((a||p).area).name)}</b><div class="muted">${fmtDT((a||p).at)} · ${(a||p).cps.length} checkpoint</div></div>
+   <button class="btn sig lg" data-a="${a?'nav':'pStart'}" data-v="r-patrol" data-id="${(a||p).id}">${a?'Lanjutkan patroli':ic('play',16)+' Mulai patroli'}</button>`:'<div class="empty">Tidak ada patroli yang ditugaskan.</div>'}</div>
+  <div class="card stack"><div class="row sb"><h3 class="sec">Konektivitas</h3><span class="chip ${S.off?'off':''}">${S.off?'Offline':'Online'}</span></div>
+   <p class="muted">${pend} data tertunda · ${fail} gagal. Data disimpan di perangkat dan dikirim lewat antrean saat koneksi tersedia.</p>
+   <div class="row"><button class="btn" data-a="toggleOff">${ic(S.off?'sync':'off')} ${S.off?'Kembali online':'Simulasikan offline'}</button><button class="btn" data-a="nav" data-v="sync">Buka Sync Center</button></div></div></div>
+  <h3 class="sec">Kasus ditugaskan <small>${cs.length} aktif</small></h3><div class="list">${cs.map(reportCard).join('')||'<div class="empty">Belum ada kasus ditugaskan.</div>'}</div></div>`;
+}
+function patrolRow(p,startable){
+  return `<button class="card rc" data-a="${startable?'pStartOpen':'openPatrol'}" data-id="${p.id}"><span class="tbadge" style="--tc:var(--pine)">${p.id.slice(2)}</span><div><h4>${esc(area(p.area).name)}</h4><p>${fmtDT(p.at)} · ${p.cps.length} checkpoint${p.dist?' · '+p.dist.toFixed(1).replace('.',',')+' km':''}</p></div>${pill(p.st,p.st==='Selesai'?'--ok':p.st==='Berlangsung'?'--signal':'--info')}</button>`;
+}
+function rPatrol(){
+  const a=myPatrol();if(a)return activeView(a);
+  const my=S.patrols.filter(p=>p.rg===S.me),todo=my.filter(p=>p.st==='Ditugaskan').sort((a,b)=>a.at-b.at),done=my.filter(p=>p.st==='Selesai').sort((a,b)=>b.at-a.at);
+  return `<div class="stack"><h3 class="sec">Ditugaskan kepada saya</h3><div class="list">${todo.map(p=>`<div class="card stack">${patrolRow(p,false).replace('class="card rc"','class="rc" style="border:0;background:none;padding:0"')}<div class="row"><span class="mono muted">${p.cps.map(c=>c).join(' → ')}</span></div><button class="btn sig" data-a="pStart" data-id="${p.id}">${ic('play',16)} Mulai patroli</button></div>`).join('')||'<div class="empty">Tidak ada patroli menunggu.</div>'}</div>
+  <h3 class="sec">Riwayat patroli saya</h3><div class="list">${done.map(p=>patrolRow(p,false)).join('')||'<div class="empty">Belum ada riwayat.</div>'}</div></div>`;
+}
+function activeView(p){
+  const pos=p.route[p.route.length-1],cps=p.cps.map(cp),done=p.checked.map(x=>x.cp),next=p.cps.find(c=>!done.includes(c));
+  return `<div class="stack"><div class="kpis"><div class="kpi"><b id="ptimer">${dur(Date.now()-p.start)}</b><span>Durasi</span></div><div class="kpi"><b id="pdist">${(p.route.length*0.04).toFixed(1).replace('.',',')}</b><span>Jarak (km)</span></div><div class="kpi"><b id="pgps">${p.route.length}</b><span>Titik GPS${S.off?' (lokal)':''}</span></div><div class="kpi"><b>${done.length}/${cps.length}</b><span>Checkpoint</span></div></div>
+  <div id="pmap">${mapSVG({vb:[0,0,800,520],cps,done,cpLabels:1,routes:[{pts:p.route}],pos,label:'Rute patroli berjalan',chrome:true})}</div>
+  <div class="split"><div class="card stack"><h3 class="sec">Checkpoint</h3><div class="list">${cps.map(q=>{const d=p.checked.find(x=>x.cp===q.id);return `<div class="row sb" style="padding:6px 0;border-bottom:1px solid var(--line2)"><div><b>${q.id}</b> ${esc(q.n)}<div class="mono muted">${d?'Tercatat '+fmtT(d.at):coord(q.x,q.y)}</div></div>${d?pill('Selesai','--ok'):q.id===next?`<button class="btn sm pri" data-a="checkin" data-cp="${q.id}">${ic('pin',14)} Catat</button>`:'<span class="muted">Menunggu</span>'}</div>`}).join('')}</div></div>
+  <div class="stack"><form class="card form" data-form="obs"><h3 class="sec">Catat observasi</h3>
+   <label class="fld"><span>Kategori</span><select name="cat"><option>Kondisi hutan</option><option>Aktivitas mencurigakan</option><option>Temuan satwa</option></select></label>
+   <label class="fld"><span>Catatan</span><textarea name="note" rows="3"></textarea></label>
+   <label class="radios"><label><input type="checkbox" name="photo" checked> Sertakan foto</label></label>
+   <div class="err" id="ferr" hidden></div><button class="btn" type="submit">${ic('plus',16)} Simpan observasi</button></form>
+   <button class="btn" data-a="nav" data-v="r-new">${ic('flag',16)} Laporkan insiden dari temuan</button>
+   <button class="btn bad" data-a="pFinish">Akhiri patroli</button></div></div>
+  ${p.obs.length?`<h3 class="sec">Observasi patroli ini</h3><div class="list">${p.obs.slice().reverse().map(o=>`<div class="card"><div class="row sb"><b>${esc(o.cat)}</b><span class="mono muted">${fmtT(o.at)}</span></div><p>${esc(o.note)}</p></div>`).join('')}</div>`:''}</div>`;
+}
+function rCases(){
+  const cs=S.cases.filter(c=>c.rangers.includes(S.me)).sort((a,b)=>b.at-a.at);
+  return `<div class="list">${cs.map(reportCard).join('')||'<div class="empty">Belum ada kasus ditugaskan.</div>'}</div>`;
+}
+const rNew=()=>S.justSent?sentCard():reportForm('ranger');
+function mapView(){
+  const adm=S.role==='admin',F=S.mf;
+  let cs=casesVisible().filter(c=>c.status!=='Rejected'||adm);
+  if(F.type!=='all')cs=cs.filter(c=>c.type===F.type);
+  if(F.status!=='all')cs=cs.filter(c=>F.status==='aktif'?isActive(c):c.status===F.status);
+  if(F.period!=='all')cs=cs.filter(c=>c.at>=NOW-F.period*864e5);
+  const ps=S.patrols.filter(p=>p.st==='Selesai'&&(adm||p.rg===S.me)&&(F.period==='all'||p.at>=NOW-F.period*864e5));
+  const cpl=adm?S.master.cps.filter(c=>c.on):CPS.filter(c=>S.patrols.some(p=>p.rg===S.me&&p.cps.includes(c.id)));
+  const sel=cs.find(c=>c.id===F.sel);
+  const so=(k,v,l)=>`<option value="${v}" ${String(F[k])===String(v)?'selected':''}>${l}</option>`;
+  return `<div class="split"><div>${mapSVG({cases:F.inc?cs:[],cps:F.cp?cpl:[],routes:F.route?ps.map(p=>({pts:p.route})):[],heat:adm&&F.heat,pick:1,sel:F.sel,label:'Peta GIS kawasan hutan'})}</div>
+  <div class="stack"><div class="card form"><label class="fld"><span>Tipe insiden</span><select data-change="mf" data-k="type"><option value="all">Semua tipe</option>${Object.keys(TYPES).map(k=>so('type',k,TYPES[k].n)).join('')}</select></label>
+   <label class="fld"><span>Status</span><select data-change="mf" data-k="status">${so('status','all','Semua status')}${so('status','aktif','Aktif')}${STAT.map(s=>so('status',s,s)).join('')}</select></label>
+   <label class="fld"><span>Periode</span><select data-change="mf" data-k="period">${so('period','all','Semua')}${so('period',7,'7 hari terakhir')}${so('period',30,'30 hari terakhir')}</select></label>
+   <div class="checks"><label><input type="checkbox" data-change="mfl" data-k="route" ${F.route?'checked':''}> Rute</label><label><input type="checkbox" data-change="mfl" data-k="cp" ${F.cp?'checked':''}> Checkpoint</label><label><input type="checkbox" data-change="mfl" data-k="inc" ${F.inc?'checked':''}> Insiden</label>${adm?`<label><input type="checkbox" data-change="mfl" data-k="heat" ${F.heat?'checked':''}> Peta risiko</label>`:''}</div>
+   ${adm?'':'<p class="note">Anda hanya melihat data yang ditugaskan kepada Anda.</p>'}</div>
+  ${sel?`<div class="card stack"><div class="row">${tbadge(sel.type)}<div><b>${sel.id}</b><div class="muted">${esc(tinfo(sel.type).n)}</div></div></div><div class="row">${pill(sel.status)}${riskPill(sel.risk)}</div><button class="btn pri" data-a="openCase" data-id="${sel.id}">Buka kasus</button></div>`:'<div class="note">Pilih penanda insiden untuk melihat ringkasan.</div>'}
+  <div class="card legend">${Object.keys(TYPES).map(k=>`<span>${tbadge(k)} ${TYPES[k].n}</span>`).join('')}</div></div></div>`;
+}
+
+/* ---------- Sync Center ---------- */
+function syncView(){
+  const n=s=>S.sync.filter(x=>x.st===s).length,F=S.syncF,list=S.sync.filter(x=>F==='all'||x.st===F);
+  const lbl={pending:['Tertunda','--warn'],synced:['Berhasil','--ok'],failed:['Gagal','--bad']};
+  return `<div class="stack"><div class="card row sb"><div><span class="chip ${S.off?'off':''}">${ic(S.off?'off':'sync',14)} ${S.off?'Offline: data disimpan di perangkat':'Online'}</span></div><div class="row"><button class="btn" data-a="toggleOff">${S.off?'Kembali online':'Simulasikan offline'}</button><button class="btn pri" data-a="syncNow" ${S.off||!n('pending')?'disabled':''}>${ic('sync',16)} Sinkronkan sekarang</button></div></div>
+  <div class="kpis"><div class="kpi"><b style="color:var(--warn)">${n('pending')}</b><span>Tertunda (pending)</span></div><div class="kpi"><b style="color:var(--ok)">${n('synced')}</b><span>Berhasil (synced)</span></div><div class="kpi ${n('failed')?'hot':''}"><b>${n('failed')}</b><span>Gagal (failed)</span></div></div>
+  <div class="fchips">${[['all','Semua'],['pending','Tertunda'],['synced','Berhasil'],['failed','Gagal']].map(f=>`<button data-a="syncF" data-f="${f[0]}" aria-pressed="${F===f[0]}">${f[1]}</button>`).join('')}</div>
+  <div class="tw"><table><thead><tr><th>Jenis</th><th>Data</th><th>ID unik</th><th>Waktu</th><th>Status</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.kind)}</td><td>${esc(x.label)}${x.err?`<div class="err">${esc(x.err)}</div>`:''}</td><td class="mono">${x.uuid.slice(0,13)}</td><td>${fmtDT(x.at)}</td><td>${pill(lbl[x.st][0],lbl[x.st][1])}</td><td>${x.st==='failed'?`<button class="btn sm" data-a="retry" data-id="${x.id}">Coba ulang</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">Tidak ada data.</td></tr>'}</tbody></table></div>
+  <p class="note">Setiap record membawa ID unik (UUID) agar tidak terjadi data ganda saat dikirim ulang.</p></div>`;
+}
+
+/* ---------- Admin ---------- */
+function aDash(){
+  const cs=S.cases.filter(vis),act=cs.filter(isActive),res=cs.filter(c=>c.status==='Resolved'),wait=cs.filter(c=>c.status==='Reported'||c.status==='Under Verification');
+  const pt=S.patrols.filter(p=>p.st==='Selesai').length;
+  const cat=Object.keys(TYPES).map(k=>({k,n:cs.filter(c=>c.type===k).length})).sort((a,b)=>b.n-a.n),mx=Math.max(1,...cat.map(c=>c.n));
+  const ar=S.master.areas.filter(a=>a.on).map(a=>{const l=act.filter(c=>c.area===a.id),sc=l.reduce((s,c)=>s+(RISK[c.risk]?RISK[c.risk].w:1),0);return {a,n:l.length,sc,lv:sc>=6?'Tinggi':sc>=3?'Sedang':'Rendah'}}).sort((x,y)=>y.sc-x.sc),ms=Math.max(1,...ar.map(x=>x.sc));
+  const days=[];for(let i=6;i>=0;i--)days.push(new Date(NOW-i*864e5).toLocaleDateString('id-ID',{weekday:'short',...TZ}));
+  const wm=Math.max(1,...S.week);
+  return `<div class="stack"><div class="kpis"><div class="kpi"><b>${pt}</b><span>Patroli selesai</span></div><div class="kpi"><b>${cs.length}</b><span>Insiden tercatat</span></div><div class="kpi"><b>${act.length}</b><span>Kasus aktif</span></div><div class="kpi"><b>${res.length}</b><span>Kasus selesai</span></div><div class="kpi ${wait.length?'hot':''}"><b>${wait.length}</b><span>Menunggu verifikasi</span></div></div>
+  <div class="split"><div class="card stack"><h3 class="sec">Insiden per kategori</h3><div class="bars">${cat.map(c=>`<div class="bar"><span>${esc(TYPES[c.k].n)}</span><i style="width:${c.n/mx*100}%;--c:var(${TYPES[c.k].c})"></i><em>${c.n}</em></div>`).join('')}</div></div>
+  <div class="card stack"><h3 class="sec">Laporan masuk 7 hari</h3><div class="week">${S.week.map((v,i)=>`<div><b>${v}</b><i style="height:${Math.max(4,v/wm*80)}px"></i><span>${days[i]}</span></div>`).join('')}</div></div></div>
+  <div class="split"><div class="card stack"><div class="row sb"><h3 class="sec">Area berisiko tinggi</h3><span class="note">Skor dari kasus aktif dan tingkat risikonya</span></div><div class="bars">${ar.map(x=>`<div class="bar"><span>${esc(x.a.name)}<br><small class="muted">${x.n} kasus aktif</small></span><i style="width:${Math.max(3,x.sc/ms*100)}%;--c:var(${RISK[x.lv].c})"></i><em>${x.sc}</em></div>`).join('')}</div>${ar[0]&&ar[0].sc?`<p class="note">Prioritas patroli berikutnya: <b>${esc(ar[0].a.name)}</b>.</p>`:''}</div>
+  <div class="card stack"><h3 class="sec">Perlu tindakan</h3>${wait.length?wait.map(c=>`<button class="btn" style="justify-content:flex-start" data-a="openCase" data-id="${c.id}">${tbadge(c.type)} <span style="text-align:left">${c.id} · ${esc(area(c.area).name)}</span> ${pill(c.status)}</button>`).join(''):'<p class="muted">Semua laporan sudah diproses.</p>'}
+   <div class="row" style="margin-top:6px"><button class="btn sm" data-a="exportRep" data-f="PDF">${ic('down',14)} Ekspor PDF</button><button class="btn sm" data-a="exportRep" data-f="Excel">${ic('down',14)} Ekspor Excel</button></div></div></div></div>`;
+}
+const CF={all:['Semua',()=>true],wait:['Perlu verifikasi',c=>c.status==='Reported'||c.status==='Under Verification'],aktif:['Aktif',c=>isActive(c)&&!['Reported','Under Verification'].includes(c.status)],done:['Selesai',c=>c.status==='Resolved'],rej:['Ditolak',c=>c.status==='Rejected']};
+function caseRows(){
+  const q=S.q.toLowerCase(),f=CF[S.cf][1];
+  const l=S.cases.filter(vis).filter(f).filter(c=>!q||(c.id+' '+tinfo(c.type).n+' '+area(c.area).name+' '+U(c.by).name+' '+c.desc).toLowerCase().includes(q)).sort((a,b)=>b.at-a.at);
+  return l.map(c=>`<tr class="click" data-a="openCase" data-id="${c.id}" tabindex="0"><td class="mono">${c.id}</td><td><span class="row" style="gap:8px;flex-wrap:nowrap">${tbadge(c.type)}${esc(tinfo(c.type).n)}</span></td><td>${esc(area(c.area).name)}</td><td>${esc(U(c.by).name)}</td><td>${pill(c.status)}</td><td>${riskPill(c.risk)}</td><td>${fmtDT(c.at)}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">Tidak ada kasus yang cocok.</td></tr>';
+}
+function aCases(){
+  return `<div class="stack"><div class="row sb"><div class="fchips">${Object.keys(CF).map(k=>`<button data-a="cf" data-f="${k}" aria-pressed="${S.cf===k}">${CF[k][0]}</button>`).join('')}</div><input type="text" id="q" placeholder="Cari kode, area, pelapor" value="${esc(S.q)}" style="max-width:280px" aria-label="Cari kasus"></div>
+  <div class="tw"><table><thead><tr><th>Kode</th><th>Tipe</th><th>Area</th><th>Pelapor</th><th>Status</th><th>Risiko</th><th>Dilaporkan</th></tr></thead><tbody id="cbody">${caseRows()}</tbody></table></div></div>`;
+}
+function cpBoxes(a){return S.master.cps.filter(c=>c.a===a&&c.on).map(c=>`<label><input type="checkbox" name="cp" value="${c.id}" checked> ${c.id} ${esc(c.n)}</label>`).join('')}
+function aPatrol(){
+  const rg=S.users.filter(u=>u.role==='ranger'&&u.on),d=new Date(NOW+864e5).toISOString().slice(0,10);
+  const l=S.patrols.slice().sort((a,b)=>b.at-a.at);
+  return `<div class="split"><div class="tw"><table><thead><tr><th>ID</th><th>Ranger</th><th>Area</th><th>Jadwal</th><th>Status</th><th class="num">Jarak</th></tr></thead><tbody>${l.map(p=>`<tr class="click" data-a="openPatrol" data-id="${p.id}" tabindex="0"><td class="mono">${p.id}</td><td>${esc(U(p.rg).name)}</td><td>${esc(area(p.area).name)}</td><td>${fmtDT(p.at)}</td><td>${pill(p.st,p.st==='Selesai'?'--ok':p.st==='Berlangsung'?'--signal':'--info')}</td><td class="num">${p.dist?p.dist.toFixed(1).replace('.',','):'-'}</td></tr>`).join('')}</tbody></table></div>
+  <form class="card form" data-form="patrolNew"><h3 class="sec">Penugasan patroli baru</h3>
+   <label class="fld"><span>Ranger</span><select name="rg">${rg.map(r=>`<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select></label>
+   <label class="fld"><span>Area hutan</span><select name="area" data-change="areaCp">${S.master.areas.filter(a=>a.on).map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label>
+   <div class="row"><label class="fld" style="flex:1"><span>Tanggal</span><input type="date" name="date" value="${d}"></label><label class="fld" style="flex:1"><span>Jam</span><input type="time" name="time" value="07:00"></label></div>
+   <div class="fld"><span>Checkpoint yang dikunjungi</span><div class="checks" id="cpbox">${cpBoxes(S.master.areas.filter(a=>a.on)[0].id)}</div></div>
+   <div class="err" id="ferr" hidden></div><button class="btn pri" type="submit">${ic('plus',16)} Tugaskan patroli</button></form></div>`;
+}
+function patrolDetail(id){
+  const p=S.patrols.find(x=>x.id===id);if(!p)return;
+  const cps=p.cps.map(cp),done=p.checked.map(c=>c.cp);
+  openDrawer(p.id,esc(area(p.area).name)+' · '+esc(U(p.rg).name),`
+   <div class="row">${pill(p.st,p.st==='Selesai'?'--ok':'--info')}</div>
+   <dl class="kv"><dt>Jadwal</dt><dd>${fmtDT(p.at)}</dd>${p.start?`<dt>Mulai</dt><dd>${fmtDT(p.start)}</dd>`:''}${p.end?`<dt>Selesai</dt><dd>${fmtDT(p.end)}</dd><dt>Durasi</dt><dd>${dur(p.end-p.start)}</dd>`:''}${p.dist?`<dt>Jarak</dt><dd>${p.dist.toFixed(1).replace('.',',')} km</dd>`:''}</dl>
+   <div><h4>Rute dan checkpoint</h4>${mapSVG({cps,done,cpLabels:1,routes:[p.st==='Selesai'?{pts:p.route}:{pts:cps.map(c=>({x:c.x,y:c.y})),dash:1}],vb:[0,0,800,520],chrome:true,label:'Rute '+p.id})}</div>
+   <div><h4>Checkpoint</h4><ul class="tl">${cps.map(q=>{const d=p.checked.find(x=>x.cp===q.id);return `<li style="--c:var(${d?'--ok':'--ink2'})"><i></i><div><b>${q.id} ${esc(q.n)}</b> <span class="mono">${d?fmtT(d.at):'belum dikunjungi'}</span></div></li>`}).join('')}</ul></div>
+   <div><h4>Observasi lapangan</h4>${p.obs.length?p.obs.map(o=>`<div class="card" style="margin-bottom:8px"><div class="row sb"><b>${esc(o.cat)}</b><span class="mono muted">${fmtT(o.at)}</span></div><p>${esc(o.note)}</p>${o.photo?`<div style="max-width:200px;margin-top:8px">${photoTile(null,'foto_observasi.jpg')}</div>`:''}</div>`).join(''):'<p class="muted">Tidak ada observasi.</p>'}</div>`);
+}
+function aMaster(){
+  const T={areas:['Area hutan','ha'],cps:['Checkpoint','area'],types:['Tipe insiden',''],risks:['Tingkat risiko',''],statuses:['Status kasus','']},t=S.mtab,L=S.master[t];
+  const ex=x=>t==='areas'?x.ha+' ha':t==='cps'?esc(area(x.a).name):'';
+  return `<div class="stack"><div class="tabs" role="tablist">${Object.keys(T).map(k=>`<button role="tab" data-a="mtab" data-t="${k}" aria-selected="${t===k}">${T[k][0]}</button>`).join('')}</div>
+  <div class="split"><div class="tw"><table><thead><tr><th>${t==='cps'?'Kode · Nama':'Nama'}</th><th>${t==='areas'?'Luas':t==='cps'?'Area':'Keterangan'}</th><th>Status</th><th></th></tr></thead><tbody>${L.map((x,i)=>`<tr class="${x.on?'':'off-row'}"><td>${t==='cps'?`<span class="mono">${x.id}</span> · `:''}${esc(x.n||x.name)}</td><td>${ex(x)||'<span class="muted">-</span>'}</td><td>${x.on?pill('Aktif','--ok'):pill('Nonaktif','--ink2')}</td><td><button class="btn sm" data-a="mToggle" data-i="${i}">${x.on?'Nonaktifkan':'Pulihkan'}</button></td></tr>`).join('')}</tbody></table></div>
+  <form class="card form" data-form="masterAdd"><h3 class="sec">Tambah ${T[t][0].toLowerCase()}</h3><label class="fld"><span>Nama</span><input type="text" name="name"></label>
+   ${t==='areas'?'<label class="fld"><span>Luas (ha)</span><input type="text" name="ha" inputmode="numeric"></label>':''}
+   ${t==='cps'?`<label class="fld"><span>Area</span><select name="a">${S.master.areas.map(a=>`<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label>`:''}
+   <div class="err" id="ferr" hidden></div><button class="btn pri" type="submit">Simpan</button><p class="note">Penghapusan memakai soft delete. Data tetap ada untuk riwayat dan bisa dipulihkan.</p></form></div></div>`;
+}
+function aUsers(){
+  return `<div class="split"><div class="tw"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th></th></tr></thead><tbody>${S.users.map(u=>`<tr class="${u.on?'':'off-row'}"><td>${esc(u.name)}</td><td class="mono">${esc(u.email)}</td><td><select data-change="uRole" data-id="${u.id}" aria-label="Peran ${esc(u.name)}" style="min-height:34px">${['citizen','ranger','admin'].map(r=>`<option value="${r}" ${u.role===r?'selected':''}>${ROLES[r].split(' ')[0]}</option>`).join('')}</select></td><td>${u.on?pill('Aktif','--ok'):pill('Nonaktif','--ink2')}</td><td><button class="btn sm" data-a="uToggle" data-id="${u.id}" ${u.id===S.me?'disabled':''}>${u.on?'Nonaktifkan':'Aktifkan'}</button></td></tr>`).join('')}</tbody></table></div>
+  <form class="card form" data-form="userAdd"><h3 class="sec">Tambah pengguna</h3><label class="fld"><span>Nama lengkap</span><input type="text" name="name"></label><label class="fld"><span>Email</span><input type="email" name="email"></label>
+   <label class="fld"><span>Peran</span><select name="role"><option value="ranger">Ranger</option><option value="admin">Forest Manager / Admin</option><option value="citizen">Citizen</option></select></label>
+   <div class="err" id="ferr" hidden></div><button class="btn pri" type="submit">Tambah akun</button></form></div>`;
+}
+const VIEWS={'c-home':cHome,'c-new':cNew,'r-home':rHome,'r-patrol':rPatrol,'r-new':rNew,'r-cases':rCases,'r-map':mapView,'sync':syncView,'a-dash':aDash,'a-map':mapView,'a-cases':aCases,'a-patrol':aPatrol,'a-master':aMaster,'a-users':aUsers,'notif':notifView};
+
+/* ---------- aksi ---------- */
+function setView(v){S.view=v;S.justSent=null;closeDrawer();render();window.scrollTo(0,0)}
+function login(id){const u=U(id);S.me=id;S.role=u.role;S.view=NAV[u.role][0][0];S.justSent=null;render()}
+function reopen(id){render();caseDetail(id)}
+function showErr(f,m){const e=f.querySelector('#ferr');if(e){e.textContent=m;e.hidden=false}else toast(m,true)}
+function activeMapHTML(p){const cps=p.cps.map(cp);return mapSVG({vb:[0,0,800,520],cps,done:p.checked.map(x=>x.cp),cpLabels:1,routes:[{pts:p.route}],pos:p.route[p.route.length-1],label:'Rute patroli berjalan'})}
+function releasePending(){
+  S.sync.filter(x=>x.st==='pending').forEach(x=>{x.st='synced';
+    const c=x.cid&&S.cases.find(k=>k.id===x.cid);
+    if(c&&c.sync==='pending'){c.sync='ok';S.week[6]++;notify(adminIds(),`Laporan baru ${c.id}: ${tinfo(c.type).n} di ${area(c.area).name}.`,c.id)}});
+}
+function doSync(){releasePending();toast('Sinkronisasi selesai');render()}
+function nextCaseNo(){return Math.max(...S.cases.map(c=>+c.id.slice(3)))+1}
+
+const A={
+ authTab(d){S.authTab=d.t;render()},
+ fillDemo(d){$('#li-email').value=d.e;$('#li-pass').value='forest123'},
+ setRole(d){S.role=d.r;S.me=DEF[d.r];S.view=NAV[d.r][0][0];S.justSent=null;closeDrawer();render()},
+ logout(){S.role=null;S.me=null;closeDrawer();render()},
+ nav(d){setView(d.v)},
+ openCase(d){caseDetail(d.id)},
+ closeDrawer(){closeDrawer()},
+ verifyStart(d){setStatus(S.cases.find(c=>c.id===d.id),'Under Verification',S.me,'');reopen(d.id)},
+ rStart(d){const c=S.cases.find(k=>k.id===d.id);setStatus(c,'Investigation/Response',S.me,'Verifikasi lapangan dimulai.');notify(adminIds(),`${first(U(S.me).name)} memulai verifikasi lapangan kasus ${c.id}.`,c.id);reopen(d.id)},
+ mapPick(d){S.mf.sel=d.id;render()},
+ pickPhoto(){$('#phfile').click()},
+ getGps(){
+  const a=area($('#rf-area').value),x=Math.round(a.c[0]+(Math.random()-.5)*120),y=Math.round(a.c[1]+(Math.random()-.5)*80),acc=5+Math.floor(Math.random()*8);
+  pendingGps={x,y,acc};$('#gpsout').textContent=coord(x,y)+' · akurasi ±'+acc+' m';
+ },
+ newAnother(){S.justSent=null;render()},
+ readAll(){S.notifs.filter(n=>n.to===S.me).forEach(n=>n.read=true);render()},
+ readNotif(d){const n=S.notifs.find(x=>x.id==d.id);if(n)n.read=true;render();if(d.cid&&S.cases.some(c=>c.id===d.cid))caseDetail(d.cid)},
+ pStart(d){
+  if(S.act)return toast('Selesaikan patroli yang sedang berjalan dulu.',true);
+  const p=S.patrols.find(x=>x.id===d.id),c0=cp(p.cps[0]);
+  p.st='Berlangsung';p.start=Date.now();p.checked=[];p.obs=[];p.tk=0;p.route=[{x:c0.x-35,y:c0.y+28}];S.act=p.id;
+  addSync('Patroli','Mulai patroli '+p.id);setView('r-patrol');toast('Patroli dimulai. Rute GPS direkam.');
+ },
+ checkin(d){
+  const p=myPatrol(),q=cp(d.cp);p.checked.push({cp:q.id,at:Date.now()});p.route.push({x:q.x,y:q.y});
+  addSync('Checkpoint',q.id+' '+q.n+' ('+p.id+')');toast('Checkpoint '+q.id+' dicatat'+(S.off?' di perangkat':''));render();
+ },
+ pFinish(){
+  const p=myPatrol();p.st='Selesai';p.end=Date.now();p.dist=Math.max(.1,+(p.route.length*.04).toFixed(1));S.act=null;
+  addSync('Patroli','Patroli '+p.id+' selesai');toast('Patroli selesai. Riwayat tersimpan.');render();
+ },
+ toggleOff(){S.off=!S.off;render();if(!S.off&&S.sync.some(x=>x.st==='pending')){toast('Koneksi kembali, menyinkronkan data…');setTimeout(doSync,1300)}else toast(S.off?'Mode offline: data disimpan di perangkat':'Online')},
+ syncNow(){toast('Menyinkronkan…');setTimeout(doSync,900)},
+ retry(d){const x=S.sync.find(k=>k.id==d.id);x.st='pending';x.err='';if(S.off){toast('Offline: akan dikirim saat koneksi kembali')}else{toast('Mengirim ulang…');setTimeout(()=>{x.st='synced';render()},700)}render()},
+ syncF(d){S.syncF=d.f;render()},
+ cf(d){S.cf=d.f;render()},
+ openPatrol(d){patrolDetail(d.id)},
+ mtab(d){S.mtab=d.t;render()},
+ mToggle(d){const x=S.master[S.mtab][+d.i];x.on=x.on?0:1;render()},
+ uToggle(d){const u=U(d.id);u.on=u.on?0:1;render()},
+ exportRep(d){toast('Ekspor '+d.f+' disiapkan sebagai contoh. Prototype ini belum menghasilkan berkas.')}
+};
+
+const FORMS={
+ login(f,d){
+  const u=S.users.find(x=>x.email===String(d.get('email')).trim().toLowerCase());
+  if(!u||String(d.get('pass')).length<6)return showErr(f,'Email atau kata sandi salah.');
+  if(!u.on)return showErr(f,'Akun ini dinonaktifkan. Hubungi Admin.');
+  login(u.id);
+ },
+ register(f,d){
+  const n=String(d.get('name')).trim(),e=String(d.get('email')).trim().toLowerCase(),p=String(d.get('pass'));
+  if(n.length<3)return showErr(f,'Isi nama lengkap.');
+  if(!/^\S+@\S+\.\S+$/.test(e))return showErr(f,'Format email belum benar.');
+  if(S.users.some(u=>u.email===e))return showErr(f,'Email sudah terdaftar.');
+  if(p.length<8)return showErr(f,'Kata sandi minimal 8 karakter.');
+  const u={id:'u'+(S.users.length+1),name:n,email:e,role:'citizen',on:1};S.users.push(u);login(u.id);toast('Akun Citizen dibuat');
+ },
+ report(f,d){
+  const role=f.dataset.role,desc=String(d.get('desc')).trim();
+  if(desc.length<15)return showErr(f,'Uraikan kejadian minimal 15 karakter.');
+  if(!pendingPhoto)return showErr(f,'Tambahkan foto bukti.');
+  if(!pendingGps)return showErr(f,'Ambil lokasi GPS dulu.');
+  let t=new Date(d.get('when')).getTime();if(!t||t>Date.now())t=Date.now();
+  const c={id:'FG-'+String(nextCaseNo()).padStart(4,'0'),type:d.get('type'),area:d.get('area'),x:pendingGps.x,y:pendingGps.y,desc,by:S.me,at:t,status:'Reported',risk:null,rangers:[],notes:[],photos:[{name:pendingPhoto.name,url:pendingPhoto.url,orig:1}],hist:[{s:'Reported',by:S.me,t:Date.now(),note:''}],sync:'ok',reason:null};
+  if(role==='ranger'&&S.off){c.sync='pending';addSync('Laporan insiden',c.id+' '+tinfo(c.type).n,c.id);addSync('Foto',pendingPhoto.name,c.id)}
+  else{S.week[6]++;notify(adminIds(),`Laporan baru ${c.id}: ${tinfo(c.type).n} di ${area(c.area).name}.`,c.id);if(role==='ranger'){addSync('Laporan insiden',c.id,c.id);addSync('Foto',pendingPhoto.name,c.id)}}
+  S.cases.push(c);S.justSent=c;render();window.scrollTo(0,0);
+ },
+ verify(f,d){
+  const c=S.cases.find(k=>k.id===f.dataset.id);
+  if(d.get('res')==='no'){const r=String(d.get('reason')).trim();if(r.length<5)return showErr(f,'Tulis alasan penolakan.');c.reason=r;setStatus(c,'Rejected',S.me,r)}
+  else{c.risk=d.get('risk');setStatus(c,'Verified',S.me,'Tingkat risiko: '+c.risk)}
+  reopen(c.id);
+ },
+ assign(f,d){
+  const c=S.cases.find(k=>k.id===f.dataset.id),rg=d.getAll('rg');
+  if(!rg.length)return showErr(f,'Pilih minimal satu Ranger.');
+  c.rangers=rg;c.risk=d.get('risk');setStatus(c,'Assigned',S.me,'Ditugaskan: '+rg.map(r=>first(U(r).name)).join(', '));
+  notify(rg,`Kasus ${c.id} (${tinfo(c.type).n}, ${area(c.area).name}) ditugaskan kepada Anda.`,c.id);reopen(c.id);
+ },
+ rupdate(f,d){
+  const c=S.cases.find(k=>k.id===f.dataset.id),note=String(d.get('note')).trim(),st=d.get('st'),file=$('#upfile')&&$('#upfile').files[0];
+  if(note.length<5)return showErr(f,'Tulis hasil investigasi.');
+  c.notes.push({by:S.me,t:Date.now(),text:note});
+  if(file)c.photos.push({name:file.name,url:URL.createObjectURL(file)});
+  if(st!==c.status)setStatus(c,st,S.me,note);else c.hist.push({s:c.status,by:S.me,t:Date.now(),note});
+  notify(adminIds(),`${first(U(S.me).name)} memperbarui kasus ${c.id}.`,c.id);
+  addSync('Pembaruan investigasi',c.id+' · '+note.slice(0,32));
+  reopen(c.id);toast(S.off?'Pembaruan disimpan di perangkat':'Pembaruan terkirim');
+ },
+ resolve(f,d){
+  const c=S.cases.find(k=>k.id===f.dataset.id),n=String(d.get('note')).trim();
+  if(n.length<5)return showErr(f,'Tulis catatan penyelesaian.');
+  setStatus(c,'Resolved',S.me,n);notify(c.rangers,`Kasus ${c.id} ditutup oleh Admin.`,c.id);reopen(c.id);
+ },
+ obs(f,d){
+  const p=myPatrol(),note=String(d.get('note')).trim();
+  if(note.length<5)return showErr(f,'Tulis catatan observasi.');
+  const pos=p.route[p.route.length-1],ph=d.get('photo')?1:0;
+  p.obs.push({cat:d.get('cat'),note,at:Date.now(),photo:ph,x:pos.x,y:pos.y});
+  addSync('Observasi',d.get('cat')+': '+note.slice(0,34));if(ph)addSync('Foto','foto_'+p.id.toLowerCase()+'_obs'+p.obs.length+'.jpg');
+  toast('Observasi disimpan'+(S.off?' di perangkat':''));render();
+ },
+ patrolNew(f,d){
+  const cps=d.getAll('cp');if(!cps.length)return showErr(f,'Pilih minimal satu checkpoint.');
+  const at=new Date(d.get('date')+'T'+d.get('time')).getTime();if(!at)return showErr(f,'Isi tanggal dan jam.');
+  const id='P-'+(Math.max(...S.patrols.map(p=>+p.id.slice(2)))+1);
+  S.patrols.push({id,rg:d.get('rg'),area:d.get('area'),at,cps,st:'Ditugaskan',checked:[],obs:[],route:[]});
+  notify(d.get('rg'),`Patroli ${id} di ${area(d.get('area')).name} ditugaskan untuk ${fmtDT(at)}.`);toast('Patroli '+id+' ditugaskan');render();
+ },
+ masterAdd(f,d){
+  const n=String(d.get('name')).trim(),t=S.mtab;if(!n)return showErr(f,'Isi nama.');
+  if(t==='areas'){const ha=+String(d.get('ha')).replace(/\D/g,'');if(!ha)return showErr(f,'Isi luas dalam hektare.');S.master.areas.push({id:String.fromCharCode(65+S.master.areas.length),name:n,ha,on:1,c:[400,260]})}
+  else if(t==='cps'){const a=area(d.get('a'));S.master.cps.push({id:'CP-'+String(S.master.cps.length+1).padStart(2,'0'),n,a:d.get('a'),x:a.c[0]+30,y:a.c[1]+30,on:1})}
+  else S.master[t].push({id:n.toLowerCase().replace(/\W+/g,'-'),n,on:1});
+  toast('Tersimpan');render();
+ },
+ userAdd(f,d){
+  const n=String(d.get('name')).trim(),e=String(d.get('email')).trim().toLowerCase();
+  if(n.length<3)return showErr(f,'Isi nama lengkap.');
+  if(!/^\S+@\S+\.\S+$/.test(e))return showErr(f,'Format email belum benar.');
+  if(S.users.some(u=>u.email===e))return showErr(f,'Email sudah terdaftar.');
+  S.users.push({id:'u'+(S.users.length+1),name:n,email:e,role:d.get('role'),on:1});toast('Akun ditambahkan. Kata sandi sementara dikirim ke email.');render();
+ }
+};
+
+document.addEventListener('click',e=>{
+  if(e.target.id==='drawer'){closeDrawer();return}
+  const a=e.target.closest('[data-a]');if(!a||a.disabled)return;
+  const fn=A[a.dataset.a];if(fn)fn(a.dataset,a);
+});
+document.addEventListener('submit',e=>{
+  const f=e.target.closest('form[data-form]');if(!f)return;e.preventDefault();
+  const fn=FORMS[f.dataset.form];if(fn)fn(f,new FormData(f));
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='phfile'||t.id==='upfile'){
+    const f=t.files[0];if(!f)return;
+    if(t.id==='upfile')return;
+    if(!/^image\//.test(f.type)||f.size>5*1048576){t.value='';pendingPhoto=null;$('#phprev').textContent='Foto harus JPG atau PNG dan maksimal 5 MB.';return}
+    pendingPhoto={url:URL.createObjectURL(f),name:f.name};
+    $('#phprev').innerHTML=`<img src="${pendingPhoto.url}" alt="Pratinjau foto bukti"><div style="margin-top:4px">${esc(f.name)} · ${(f.size/1048576).toFixed(1).replace('.',',')} MB</div>`;
+    return;
+  }
+  const c=t.closest('[data-change]');if(!c)return;const k=c.dataset.change;
+  if(k==='mf'){S.mf[c.dataset.k]=c.value;render()}
+  else if(k==='mfl'){S.mf[c.dataset.k]=c.checked?1:0;render()}
+  else if(k==='areaCp'){$('#cpbox').innerHTML=cpBoxes(c.value)}
+  else if(k==='uRole'){U(c.dataset.id).role=c.value;toast('Peran diperbarui');render()}
+});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;$('#cbody').innerHTML=caseRows()}});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')closeDrawer();
+  if(e.key==='Enter'&&e.target.matches&&e.target.matches('tr[data-a],g[data-a]'))e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+});
+
+/* GPS simulasi saat patroli berjalan */
+setInterval(()=>{
+  const p=myPatrol();if(!p||S.view!=='r-patrol'||!S.role)return;
+  const t=$('#ptimer');if(!t)return;t.textContent=dur(Date.now()-p.start);
+  p.tk=(p.tk||0)+1;
+  if(p.tk%5===0){
+    const last=p.route[p.route.length-1],nx=cp(p.cps.find(c=>!p.checked.some(x=>x.cp===c))||p.cps[p.cps.length-1]);
+    p.route.push({x:last.x+(nx.x-last.x)*.18+(Math.random()-.5)*6,y:last.y+(nx.y-last.y)*.18+(Math.random()-.5)*6});
+    $('#pgps').textContent=p.route.length;$('#pdist').textContent=(p.route.length*.04).toFixed(1).replace('.',',');$('#pmap').innerHTML=activeMapHTML(p);
+  }
+},1000);
+
+render();
+})();
+</script>

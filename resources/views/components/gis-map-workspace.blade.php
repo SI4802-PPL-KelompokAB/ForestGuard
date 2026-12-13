@@ -18,7 +18,8 @@
      data-gis-data-url="{{ $dataUrl }}"
      class="space-y-5">
 
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="fg-hero flex flex-wrap items-center justify-between gap-3">
+        <x-ui.contour />
         <div>
             <h1 class="text-xl font-bold text-slate-900">{{ $title }}</h1>
             <p class="text-sm text-slate-500">{{ $subtitle }}</p>
@@ -45,9 +46,10 @@
                 Tidak ada data insiden untuk filter yang dipilih.
             </div>
 
-            <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <x-ui.map-card label="Peta kawasan hutan">
                 <div id="gis-map"
                      class="relative z-0 w-full bg-slate-100"
+                     aria-label="Peta rute patroli dan insiden hutan"
                      style="height: 540px; min-height: 460px; width: 100%; display: block;">
                 </div>
 
@@ -66,14 +68,19 @@
                             <span class="inline-block h-3 w-3 rounded-full bg-red-600"></span>
                             Insiden
                         </span>
+                        <span data-gis-incident-legend class="flex flex-wrap gap-3"></span>
                     </div>
                     <div data-gis-heatmap-legend hidden class="flex items-center gap-2 font-medium text-slate-700">
                         <span>Kepadatan Risiko:</span>
-                        <span class="inline-block h-2.5 w-16 rounded-full" style="background: linear-gradient(90deg, #fde047, #f97316, #dc2626);"></span>
+                        <span class="inline-block h-2.5 w-16 rounded-full" style="background: linear-gradient(90deg, transparent, var(--signal));"></span>
                         <span>Rendah &rarr; Tinggi</span>
                     </div>
                 </div>
-            </div>
+                <details class="mt-3">
+                    <summary>Daftar insiden pada peta</summary>
+                    <ul data-gis-incident-list class="mt-2 space-y-1"></ul>
+                </details>
+            </x-ui.map-card>
         </div>
 
         {{-- Panel Filter & Layer Kontrol --}}
@@ -123,7 +130,11 @@
                                 class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800">
                             <option value="">Semua cluster</option>
                             @foreach ($clusters as $cluster)
-                                <option value="{{ $cluster->id }}" @selected($selectedClusterId === $cluster->id)>
+                                <option value="{{ $cluster->id }}" @selected($selectedClusterId === $cluster->id)
+                                    @if ($cluster->status === 'processed' && $cluster->report_count > 0)
+                                        data-latitude="{{ $cluster->centroid_latitude }}" data-longitude="{{ $cluster->centroid_longitude }}"
+                                        data-count="{{ $cluster->report_count }}" data-url="{{ route('admin.incident-clusters.show', $cluster) }}"
+                                    @endif>
                                     Cluster #{{ $cluster->id }} ({{ $cluster->report_count }} laporan)
                                 </option>
                             @endforeach
@@ -152,6 +163,12 @@
                                 <span>Peta risiko</span>
                             </label>
                         @endif
+                        @if ($clusters->isNotEmpty())
+                            <label class="flex cursor-pointer items-center gap-2">
+                                <input type="checkbox" data-gis-layer="clusters">
+                                <span>Cluster</span>
+                            </label>
+                        @endif
                     </div>
                 </fieldset>
 
@@ -166,4 +183,13 @@
     </div>
 
     <script id="gis-initial-data" type="application/json">@json($initialData)</script>
+    @if ($clusters->isNotEmpty())
+        <x-ui.drawer heading-id="gis-cluster-title" title="Ringkasan cluster" data-gis-cluster-drawer>
+            <p class="my-4" data-gis-cluster-summary></p>
+            <div class="flex flex-wrap gap-2">
+                <x-ui.btn href="#" variant="pri" data-gis-cluster-link>Lihat detail cluster</x-ui.btn>
+                <x-ui.btn data-gis-cluster-close autofocus>Tutup</x-ui.btn>
+            </div>
+        </x-ui.drawer>
+    @endif
 </div>

@@ -8,3 +8,6 @@ import './patrol-field-recording';
 import './incident-clusters-map';
 import './ranger-case-map';
 import './gis-map';
+import './dashboard';
+import './ranger-home';
+import './presentation';

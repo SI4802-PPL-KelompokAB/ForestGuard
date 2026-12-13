@@ -1,14 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-const INCIDENT_COLORS = {
-    'Kebakaran hutan': '#dc2626',
-    'Dugaan illegal logging': '#d97706',
-    'Ancaman satwa liar': '#9333ea',
-    'Perambahan': '#ea580c',
-    'Degradasi lahan': '#ca8a04',
-    'Kerusakan lingkungan': '#0284c7',
-};
+import { incidentPalette, themeColor } from './incident-palette';
 
 const RiskHeatmapLayer = L.Layer.extend({
     initialize(points = [], options = {}) {
@@ -93,9 +86,11 @@ const RiskHeatmapLayer = L.Layer.extend({
             ctx.fill();
         });
 
-        // Colorize alpha density into yellow -> amber -> orange -> red gradient
+        // Tint density with the current theme’s signal color.
         const image = ctx.getImageData(0, 0, this._canvas.width, this._canvas.height);
         const data = image.data;
+        const signal = themeColor('--signal');
+        const [red, green, blue] = signal.slice(1).match(/../g).map((value) => parseInt(value, 16));
 
         for (let i = 0; i < data.length; i += 4) {
             const alpha = data[i + 3];
@@ -103,28 +98,9 @@ const RiskHeatmapLayer = L.Layer.extend({
                 continue;
             }
 
-            const t = alpha / 255;
-            let r = 250;
-            let g = 204;
-            let b = 21;
-
-            if (t < 0.35) {
-                r = 250;
-                g = 224;
-                b = 71;
-            } else if (t < 0.65) {
-                r = 249;
-                g = 115;
-                b = 22;
-            } else {
-                r = 220;
-                g = 38;
-                b = 38;
-            }
-
-            data[i] = r;
-            data[i + 1] = g;
-            data[i + 2] = b;
+            data[i] = red;
+            data[i + 1] = green;
+            data[i + 2] = blue;
             data[i + 3] = Math.min(210, Math.round(alpha * 0.85));
         }
 
@@ -173,12 +149,20 @@ function initGisMapWorkspace(root) {
     const routesLayer = L.layerGroup();
     const checkpointsLayer = L.layerGroup();
     const incidentsLayer = L.layerGroup();
+    const clustersLayer = L.layerGroup();
+    const clusterDrawer = root.querySelector('[data-gis-cluster-drawer]');
+    const clusterFilter = root.querySelector('[data-gis-filter="cluster_id"]');
+    const clusterOptions = [...(clusterFilter?.options ?? [])].filter((option) => option.dataset.latitude);
+    clusterDrawer?.querySelector('[data-gis-cluster-close]').addEventListener('click', () => clusterDrawer.close());
+    const incidentList = root.querySelector('[data-gis-incident-list]');
+    const incidentLegend = root.querySelector('[data-gis-incident-legend]');
     const heatmapLayer = new RiskHeatmapLayer([], { radius: 36 });
 
     const layerCheckboxes = {
         routes: root.querySelector('[data-gis-layer="routes"]'),
         checkpoints: root.querySelector('[data-gis-layer="checkpoints"]'),
         incidents: root.querySelector('[data-gis-layer="incidents"]'),
+        clusters: root.querySelector('[data-gis-layer="clusters"]'),
         heatmap: root.querySelector('[data-gis-layer="heatmap"]'),
     };
 
@@ -198,6 +182,8 @@ function initGisMapWorkspace(root) {
     const summaryCheckpoints = root.querySelector('[data-gis-count="checkpoints"]');
 
     const syncLayerVisibility = () => {
+        if (layerCheckboxes.clusters?.checked) clustersLayer.addTo(map);
+        else clustersLayer.remove();
         if (layerCheckboxes.routes?.checked) {
             if (!map.hasLayer(routesLayer)) map.addLayer(routesLayer);
         } else if (map.hasLayer(routesLayer)) {
@@ -237,7 +223,8 @@ function initGisMapWorkspace(root) {
             return;
         }
 
-        const color = INCIDENT_COLORS[incident.type_name] || '#15803d';
+        const { token } = incidentPalette(incident.type_name);
+        const color = `var(${token})`;
         selectedPanel.hidden = false;
         selectedPanel.dataset.selectedId = String(incident.id);
         selectedPanel.innerHTML = `
@@ -264,11 +251,14 @@ function initGisMapWorkspace(root) {
         `;
     };
 
+    document.addEventListener('forestguard:theme', () => heatmapLayer.setPoints(heatmapLayer._points));
+
     const renderMapData = (payload, shouldFitBounds = false) => {
         areasLayer.clearLayers();
         routesLayer.clearLayers();
         checkpointsLayer.clearLayers();
         incidentsLayer.clearLayers();
+        clustersLayer.clearLayers();
 
         const bounds = [];
 
@@ -277,9 +267,9 @@ function initGisMapWorkspace(root) {
             if (area.boundary && area.boundary.type === 'Polygon' && Array.isArray(area.boundary.coordinates?.[0])) {
                 const latLngs = area.boundary.coordinates[0].map((coord) => [Number(coord[1]), Number(coord[0])]);
                 L.polygon(latLngs, {
-                    color: '#059669',
+                    color: 'var(--pine)',
                     weight: 2,
-                    fillColor: '#10b981',
+                    fillColor: 'var(--pine)',
                     fillOpacity: 0.12,
                     dashArray: '5, 5',
                     className: 'gis-area-polygon',
@@ -298,7 +288,7 @@ function initGisMapWorkspace(root) {
                 return;
             }
             L.polyline(route.points, {
-                color: route.is_completed ? '#047857' : '#2563eb',
+                color: route.is_completed ? 'var(--pine)' : 'var(--info)',
                 weight: 4,
                 opacity: 0.85,
                 className: 'gis-route-line',
@@ -342,9 +332,9 @@ function initGisMapWorkspace(root) {
                 return;
             }
 
-            const color = INCIDENT_COLORS[incident.type_name] || '#dc2626';
+            const { token, initials } = incidentPalette(incident.type_name);
             const incidentIcon = L.divIcon({
-                html: `<button type="button" data-incident-marker="${escapeHtml(incident.code)}" aria-label="Insiden ${escapeHtml(incident.code)}" class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-2 border-white text-[11px] font-bold text-white shadow-md transition-transform hover:scale-110" style="background:${color}">!</button>`,
+                html: `<button type="button" data-incident-marker="${escapeHtml(incident.code)}" aria-label="Insiden ${escapeHtml(incident.code)}" class="fg-map-pin" data-resolved="${incident.status_name === 'Resolved'}" style="--type-color:var(${token})">${initials}</button>`,
                 className: 'gis-incident-div-icon',
                 iconSize: [28, 28],
                 iconAnchor: [14, 14],
@@ -353,6 +343,7 @@ function initGisMapWorkspace(root) {
 
             const marker = L.marker([incident.lat, incident.lng], {
                 icon: incidentIcon,
+                keyboard: false,
                 zIndexOffset: 500,
             });
             marker.bindPopup(`
@@ -370,6 +361,39 @@ function initGisMapWorkspace(root) {
 
             bounds.push([incident.lat, incident.lng]);
         });
+
+        if (incidentList) {
+            incidentList.innerHTML = incidents.length ? incidents.map((incident) =>
+                `<li><a class="text-pine underline" href="${escapeHtml(incident.detail_url)}">${escapeHtml(incident.code)} · ${escapeHtml(incident.type_name)}</a></li>`,
+            ).join('') : '<li>Belum ada insiden untuk filter ini.</li>';
+        }
+        if (incidentLegend) {
+            incidentLegend.innerHTML = [...new Set(incidents.map((incident) => incident.type_name))].map((name) => {
+                const { token, initials } = incidentPalette(name);
+                return `<span class="flex items-center gap-1.5"><span class="fg-map-key" style="--type-color:var(${token})">${initials}</span>${escapeHtml(name)}</span>`;
+            }).join('');
+        }
+        for (const option of clusterOptions) {
+            if (clusterFilter.value && clusterFilter.value !== option.value) continue;
+            const { latitude, longitude, count, url } = option.dataset;
+            const position = [Number(latitude), Number(longitude)];
+            const size = Math.min(48, 26 + Math.sqrt(Number(count)) * 4);
+            const highRisk = clusterFilter.value && incidents.some((incident) => /tinggi|kritis/i.test(incident.risk_name));
+            const types = new Set(incidents.map((incident) => incident.type_name));
+            const token = highRisk ? '--signal' : (clusterFilter.value && types.size === 1 ? incidentPalette([...types][0]).token : '--pine');
+            const icon = L.divIcon({
+                className: 'fg-map-cluster-wrapper',
+                html: `<span class="fg-map-cluster" style="--type-color:var(${token})">${escapeHtml(count)}</span>`,
+                iconSize: [size, size], iconAnchor: [size / 2, size / 2],
+            });
+            L.marker(position, { icon, alt: `Cluster ${option.value}, ${count} laporan` }).addTo(clustersLayer)
+                .on('click', () => {
+                    if (clusterDrawer.open) return;
+                    clusterDrawer.querySelector('[data-gis-cluster-summary]').textContent = option.textContent.trim();
+                    clusterDrawer.querySelector('[data-gis-cluster-link]').href = url;
+                    clusterDrawer.showModal();
+                });
+        }
 
         // 5. Risk Heatmap points
         heatmapLayer.setPoints(payload.heatmap_points || []);

@@ -4,8 +4,7 @@
 
 @section('content')
 <div class="mx-auto max-w-3xl">
-    <x-card>
-        <h1 class="text-xl font-bold text-forest-950">Konfirmasi perubahan cluster</h1>
+    <x-ui.drawer id="cluster-confirmation" heading-id="cluster-confirmation-title" title="Konfirmasi perubahan cluster" data-cluster-confirmation open>
         <p class="mt-2 text-sm text-slate-700">
             Cluster #{{ $source->id }}@if ($target) menuju cluster #{{ $target->id }}@endif.
             Penugasan pada laporan individual tetap berlaku.
@@ -50,6 +49,6 @@
                 <a dusk="cluster-cancel" class="text-sm font-semibold text-slate-700 hover:underline" href="{{ route('admin.incident-clusters.show', $source) }}">Batal</a>
             </div>
         </form>
-    </x-card>
+    </x-ui.drawer>
 </div>
 @endsection

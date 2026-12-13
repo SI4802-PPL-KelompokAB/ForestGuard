@@ -4,26 +4,24 @@
 
 @section('content')
     <div class="space-y-5">
-        <x-card>
-            <div class="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <h1 class="text-xl font-semibold text-forest-900">Beranda Ranger</h1>
-                    <p class="mt-2 text-sm text-slate-600">Halo, {{ auth()->user()->name }}.</p>
-                </div>
-                <span data-connectivity-badge data-variant="card" data-state="online"
-                      class="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-                    <span data-connectivity-dot class="inline-block h-2 w-2 rounded-full bg-emerald-500"></span>
-                    <span data-connectivity-text>Online</span>
-                </span>
-            </div>
-            <div class="mt-3 flex flex-wrap gap-4">
-                <a href="{{ route('ranger.patrols.index') }}" class="inline-block text-forest-700 underline">Lihat tugas patroli</a>
-                <a href="{{ route('ranger.cases.index') }}" class="inline-block text-forest-700 underline">Lihat tugas kasus insiden</a>
-                <a href="{{ route('ranger.incidents.create') }}" class="inline-block text-forest-700 underline">Lapor insiden lapangan</a>
-            </div>
-        </x-card>
+        <x-ui.page-header title="Beranda Ranger" :subtitle="'Halo, '.auth()->user()->name.'. Tinjau patroli dan temuan lapangan Anda.'">
+            <x-slot:actions>
+                <x-ui.btn :href="route('ranger.incidents.create')" variant="sig" size="lg">
+                    <x-ui.icon name="plus" size="18" /> Lapor insiden lapangan
+                </x-ui.btn>
+            </x-slot:actions>
+        </x-ui.page-header>
 
-        <x-card data-ranger-offline-summary>
+        <div class="grid gap-4 min-[1100px]:grid-cols-[1fr_1.6fr]">
+        <x-ui.card data-ranger-patrol-summary class="space-y-3">
+            <x-ui.icon name="compass" size="24" class="text-pine" />
+            <h2 data-home-patrol-state>Tugas patroli</h2>
+            <p data-home-patrol-area class="text-muted">Buka jadwal dan lanjutkan patroli lapangan.</p>
+            <x-ui.btn :href="route('ranger.patrols.index')" variant="pri" data-home-patrol-link>Lihat tugas patroli</x-ui.btn>
+            <x-ui.btn :href="route('ranger.cases.index')">Lihat tugas kasus insiden</x-ui.btn>
+        </x-ui.card>
+
+        <x-card id="antrean-lokal" data-ranger-offline-summary>
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 class="text-base font-semibold text-slate-900">Status Penyimpanan Lokal (Offline)</h2>
@@ -47,8 +45,9 @@
             </div>
 
             <div class="mt-4 space-y-2" data-offline-queue-preview>
-                <p class="text-xs text-slate-500">Memuat antrean penyimpanan lokal...</p>
+                <p class="text-xs text-slate-500"><x-ui.skeleton /> Memuat antrean penyimpanan lokal...</p>
             </div>
         </x-card>
+        </div>
     </div>
 @endsection

@@ -4,7 +4,8 @@
 @section('title', 'Pengguna')
 
 @section('content')
-    <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="fg-hero mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <x-ui.contour />
         <div>
             <h1 class="text-xl font-semibold text-forest-900">Manajemen pengguna</h1>
             <p class="mt-1 text-sm text-slate-600">Kelola akun admin, ranger, dan warga.</p>
@@ -49,7 +50,7 @@
     </x-card>
 
     <x-card class="overflow-hidden p-0">
-        <div class="overflow-x-auto">
+        <x-ui.table label="Daftar pengguna" class="fg-responsive-table">
             <table class="min-w-full text-left text-sm">
                 <thead class="bg-slate-50 text-slate-600">
                     <tr>
@@ -63,10 +64,10 @@
                 <tbody>
                     @forelse ($users as $managedUser)
                         <tr class="border-t border-slate-100">
-                            <td class="px-4 py-3 font-medium text-slate-800">{{ $managedUser->name }}</td>
-                            <td class="px-4 py-3 text-slate-600">{{ $managedUser->email }}</td>
-                            <td class="px-4 py-3">{{ $managedUser->role?->label() }}</td>
-                            <td class="px-4 py-3">
+                            <td data-label="Nama" class="px-4 py-3 font-medium text-slate-800">{{ $managedUser->name }}</td>
+                            <td data-label="Email" class="px-4 py-3 text-slate-600">{{ $managedUser->email }}</td>
+                            <td data-label="Peran" class="px-4 py-3">{{ $managedUser->role?->label() }}</td>
+                            <td data-label="Status" class="px-4 py-3">
                                 @if ($managedUser->trashed())
                                     <span class="text-slate-500">Terhapus</span>
                                 @elseif ($managedUser->is_active)
@@ -75,7 +76,7 @@
                                     <span class="text-amber-700">Nonaktif</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3">
+                            <td data-label="Aksi" class="px-4 py-3">
                                 <div class="flex flex-wrap gap-2">
                                     @if ($managedUser->trashed())
                                         <form method="POST" action="{{ route('admin.users.restore', $managedUser) }}"
@@ -104,7 +105,7 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+        </x-ui.table>
         @if ($users->hasPages())
             <div class="border-t border-slate-100 px-4 py-3">
                 {{ $users->links() }}
