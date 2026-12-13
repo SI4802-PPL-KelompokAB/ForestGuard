@@ -43,24 +43,38 @@ class TransitionIncidentStatus
      */
     public function handle(User $actor, Incident $incident, string $targetStatusName, array $data = []): Incident
     {
+        $this->authorizeActor($actor, $targetStatusName);
+
+        return DB::transaction(function () use ($actor, $incident, $targetStatusName, $data): Incident {
+            return $this->executeTransition($actor, $incident, $targetStatusName, $data);
+        });
+    }
+
+    private function authorizeActor(User $actor, string $targetStatusName): void
+    {
         abort_unless($actor->isUsable(), 403, 'Akun pengguna tidak aktif.');
+
         if (in_array($targetStatusName, ['Under Verification', 'Verified', 'Rejected'], true)) {
             abort_unless($actor->isAdmin(), 403, 'Hanya Administrator yang dapat memverifikasi laporan.');
         }
+    }
 
-        return DB::transaction(function () use ($actor, $incident, $targetStatusName, $data): Incident {
-            $lockedIncident = Incident::with(['caseStatus'])->whereKey($incident->id)->lockForUpdate()->firstOrFail();
-            $currentStatus = $lockedIncident->caseStatus;
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function executeTransition(User $actor, Incident $incident, string $targetStatusName, array $data): Incident
+    {
+        $lockedIncident = Incident::with(['caseStatus'])->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+        $currentStatus = $lockedIncident->caseStatus;
 
-            $targetStatus = $this->resolveAndAuthorizeTarget($actor, $lockedIncident, $currentStatus, $targetStatusName);
-            $normalizedData = $this->normalizeAndValidateTransitionData($lockedIncident, $targetStatusName, $data);
+        $targetStatus = $this->resolveAndAuthorizeTarget($actor, $lockedIncident, $currentStatus, $targetStatusName);
+        $normalizedData = $this->normalizeAndValidateTransitionData($lockedIncident, $targetStatusName, $data);
 
-            $this->applyStatusChanges($lockedIncident, $targetStatus, $targetStatusName, $normalizedData);
-            $this->recordStatusHistory($lockedIncident, $currentStatus, $targetStatus, $actor, $targetStatusName, $normalizedData);
-            $this->dispatchTransitionNotifications($lockedIncident, $targetStatusName);
+        $this->applyStatusChanges($lockedIncident, $targetStatus, $targetStatusName, $normalizedData);
+        $this->recordStatusHistory($lockedIncident, $currentStatus, $targetStatus, $actor, $targetStatusName, $normalizedData);
+        $this->dispatchTransitionNotifications($lockedIncident, $targetStatusName);
 
-            return $lockedIncident->fresh(['caseStatus', 'statusHistories', 'riskLevel']);
-        });
+        return $lockedIncident->fresh(['caseStatus', 'statusHistories', 'riskLevel']);
     }
 
     private function resolveAndAuthorizeTarget(
@@ -69,25 +83,42 @@ class TransitionIncidentStatus
         CaseStatus $currentStatus,
         string $targetStatusName
     ): CaseStatus {
+        $this->validateNotTerminal($currentStatus);
+
+        $targetStatus = $this->findTargetStatus($targetStatusName);
+        $this->validateTransitionAllowed($currentStatus, $targetStatusName);
+        $this->validateRolePermission($actor, $lockedIncident, $currentStatus->name, $targetStatusName);
+
+        return $targetStatus;
+    }
+
+    private function validateNotTerminal(CaseStatus $currentStatus): void
+    {
         if ($currentStatus->is_terminal) {
             throw new InvalidStatusTransitionException('Kasus yang telah selesai atau ditolak tidak dapat diubah statusnya lagi.');
         }
+    }
 
+    private function findTargetStatus(string $targetStatusName): CaseStatus
+    {
         $targetStatus = CaseStatus::where('name', $targetStatusName)->first();
+
         if (! $targetStatus) {
             throw new InvalidStatusTransitionException("Status tujuan '{$targetStatusName}' tidak ditemukan.");
         }
 
+        return $targetStatus;
+    }
+
+    private function validateTransitionAllowed(CaseStatus $currentStatus, string $targetStatusName): void
+    {
         $allowedTargets = $this->allowedTransitions[$currentStatus->name] ?? [];
+
         if (! in_array($targetStatusName, $allowedTargets, true)) {
             throw new InvalidStatusTransitionException(
                 "Transisi status dari {$currentStatus->name} ke {$targetStatusName} tidak diizinkan."
             );
         }
-
-        $this->validateRolePermission($actor, $lockedIncident, $currentStatus->name, $targetStatusName);
-
-        return $targetStatus;
     }
 
     /**
@@ -182,21 +213,25 @@ class TransitionIncidentStatus
         }
 
         if ($actor->isRanger()) {
-            // Ranger can only start investigation from Assigned or move to Monitoring
-            $allowedForRanger = [
-                'Assigned' => 'Investigation/Response',
-                'Investigation/Response' => 'Monitoring',
-            ];
-
-            if (($allowedForRanger[$fromStatus] ?? null) !== $toStatus) {
-                abort(403, 'Petugas Ranger tidak memiliki wewenang untuk transisi status ini.');
-            }
+            $this->validateRangerTransition($fromStatus, $toStatus);
 
             return;
         }
 
         if (! $actor->isAdmin()) {
             abort(403, 'Hanya Administrator yang memiliki wewenang mengelola status ini.');
+        }
+    }
+
+    private function validateRangerTransition(string $fromStatus, string $toStatus): void
+    {
+        $allowedForRanger = [
+            'Assigned' => 'Investigation/Response',
+            'Investigation/Response' => 'Monitoring',
+        ];
+
+        if (($allowedForRanger[$fromStatus] ?? null) !== $toStatus) {
+            abort(403, 'Petugas Ranger tidak memiliki wewenang untuk transisi status ini.');
         }
     }
 
@@ -208,36 +243,37 @@ class TransitionIncidentStatus
     protected function validateRequirements(string $targetStatus, array $data): void
     {
         if ($targetStatus === 'Rejected') {
-            $reason = $data['reject_reason'] ?? null;
-            if (! is_string($reason) || $reason === '') {
-                throw ValidationException::withMessages([
-                    'reject_reason' => ['Alasan penolakan laporan wajib diisi.'],
-                ]);
-            }
-            if (mb_strlen($reason) < 10) {
-                throw ValidationException::withMessages([
-                    'reject_reason' => ['Alasan penolakan minimal harus 10 karakter.'],
-                ]);
-            }
-            if (mb_strlen($reason) > 1000) {
-                throw ValidationException::withMessages([
-                    'reject_reason' => ['Alasan penolakan maksimal 1000 karakter.'],
-                ]);
-            }
+            $this->validateRejectReason($data['reject_reason'] ?? null);
         }
 
         if ($targetStatus === 'Resolved') {
-            $resolution = trim((string) ($data['resolution_note'] ?? ''));
-            if (empty($resolution)) {
-                throw ValidationException::withMessages([
-                    'resolution_note' => ['Catatan penyelesaian wajib diisi saat menutup kasus.'],
-                ]);
-            }
-            if (mb_strlen($resolution) < 10) {
-                throw ValidationException::withMessages([
-                    'resolution_note' => ['Catatan penyelesaian minimal harus 10 karakter.'],
-                ]);
-            }
+            $this->validateResolutionNote(trim((string) ($data['resolution_note'] ?? '')));
+        }
+    }
+
+    private function validateRejectReason(mixed $reason): void
+    {
+        if (! is_string($reason) || $reason === '') {
+            throw ValidationException::withMessages(['reject_reason' => ['Alasan penolakan laporan wajib diisi.']]);
+        }
+
+        if (mb_strlen($reason) < 10) {
+            throw ValidationException::withMessages(['reject_reason' => ['Alasan penolakan minimal harus 10 karakter.']]);
+        }
+
+        if (mb_strlen($reason) > 1000) {
+            throw ValidationException::withMessages(['reject_reason' => ['Alasan penolakan maksimal 1000 karakter.']]);
+        }
+    }
+
+    private function validateResolutionNote(string $resolution): void
+    {
+        if (empty($resolution)) {
+            throw ValidationException::withMessages(['resolution_note' => ['Catatan penyelesaian wajib diisi saat menutup kasus.']]);
+        }
+
+        if (mb_strlen($resolution) < 10) {
+            throw ValidationException::withMessages(['resolution_note' => ['Catatan penyelesaian minimal harus 10 karakter.']]);
         }
     }
 
