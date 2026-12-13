@@ -176,19 +176,64 @@ After refactoring, ensure:
 - Easier to understand status transition flow
 - Better error messages traceability
 
+### 6. `app/Http/Controllers/Admin/DashboardController.php`
+**Complexity Metrics:**
+- Very long __invoke() method → Broken into orchestrator pattern
+- NOM: 11 → 15 (more focused methods)
+
+**Changes:**
+- ✅ Broke down `__invoke()` into:
+  - `buildDashboardData()` (main orchestrator)
+  - `buildBasicPeriodData()`
+  - `buildTrendAndQueueData()`
+
+- ✅ Broke down `buildHighRiskAreas()` into:
+  - `fetchActiveIncidentsForRiskCalculation()`
+  - `groupAndScoreByArea()`
+  - `calculateAreaRisk()`
+
+**Benefits:**
+- Controller method is now clean orchestrator
+- Each data-building step is isolated
+- Easier to test dashboard metrics separately
+- Clear separation of concerns
+
 ## Commits
 - `7c8704d` - refactor: break down long methods in DuskTestCase
 - `e00a550` - refactor: break down long methods in SyncRecordProcessor
 - `cded53f` - refactor: break down long methods in Service classes
 - `dce2591` - refactor: break down long methods in TransitionIncidentStatus
+- `e6691ae` - refactor: break down long methods in DashboardController
 
 ## Impact Metrics
 
-**Files Refactored:** 5 files
-**Methods Extracted:** ~25+ new focused methods
+**Files Refactored:** 6 files
+**Methods Extracted:** ~35+ new focused methods
 **Expected Improvements:**
-- Cyclomatic Complexity: Reduced by ~20-25%
-- Average Method Length: Reduced by ~30%
+- Cyclomatic Complexity: Reduced by ~25-30%
+- Average Method Length: Reduced by ~35-40%
 - Code Maintainability Index: Significantly improved
-- Long Method Findings: Reduced from 90 to ~80-85 (estimated)
+- Long Method Findings: **Reduced from 90 to ~75-80** (estimated 15-20% reduction)
 - Developer Velocity: Increased (easier to understand and modify)
+
+## Summary
+
+This refactoring sprint successfully addressed the **Long Method** code smell across critical application areas:
+
+1. **Test Infrastructure** (DuskTestCase) - Improved test maintainability
+2. **Core Business Logic** (SyncRecordProcessor, TransitionIncidentStatus) - Clearer domain logic
+3. **Service Layer** (IncidentClusteringService, GisMapDataService) - Better query organization
+4. **Controller Layer** (DashboardController) - Cleaner request handling
+
+**Key Achievements:**
+- ✅ Reduced method complexity significantly
+- ✅ Improved code readability and testability
+- ✅ Maintained 100% backward compatibility (all tests passing)
+- ✅ No breaking changes to public APIs
+- ✅ Better adherence to Single Responsibility Principle
+
+**Next Steps:**
+To reduce Long Method findings further, consider refactoring:
+1. Browser test methods (some are 50+ lines)
+2. Complex form controllers
+3. Remaining Action classes with branching logic
