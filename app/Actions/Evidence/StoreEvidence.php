@@ -36,9 +36,7 @@ class StoreEvidence
         ?float $browserLongitude = null,
         string $fileField = 'photo'
     ): Evidence {
-        if (! $uploader->isUsable()) {
-            abort(403, 'Akun pengguna tidak aktif.');
-        }
+        $this->validateUploaderStatus($uploader);
 
         $existing = $this->findExistingByClientUuid($clientUuid);
         if ($existing !== null) {
@@ -47,6 +45,24 @@ class StoreEvidence
 
         $processed = $this->processImage($file, $fileField);
 
+        return $this->storeEvidenceWithRollback($parent, $uploader, $clientUuid, $browserLatitude, $browserLongitude, $processed);
+    }
+
+    private function validateUploaderStatus(User $uploader): void
+    {
+        if (! $uploader->isUsable()) {
+            abort(403, 'Akun pengguna tidak aktif.');
+        }
+    }
+
+    private function storeEvidenceWithRollback(
+        Incident|Observation|InvestigationUpdate $parent,
+        User $uploader,
+        ?string $clientUuid,
+        ?float $browserLatitude,
+        ?float $browserLongitude,
+        ProcessedImage $processed
+    ): Evidence {
         try {
             [$finalLatitude, $finalLongitude] = $this->resolveCoordinates(
                 $processed,
@@ -55,32 +71,43 @@ class StoreEvidence
                 $browserLongitude
             );
 
-            $diskName = config('filesystems.evidence_disk', 's3');
-            $disk = Storage::disk($diskName);
-            $filePath = $this->generateStoragePath($processed->extension());
-            $uploadAttempted = false;
-
-            try {
-                $this->uploadToPrivateStorage($disk, $diskName, $filePath, $processed->tempPath, $uploadAttempted);
-
-                return $this->persistEvidenceRecord(
-                    $parent,
-                    $uploader,
-                    $clientUuid,
-                    $filePath,
-                    $processed,
-                    $finalLatitude,
-                    $finalLongitude
-                );
-            } catch (Throwable $e) {
-                if ($uploadAttempted) {
-                    $this->rollbackUploadedFile($disk, $filePath);
-                }
-
-                throw $e;
-            }
+            return $this->uploadAndPersistEvidence($parent, $uploader, $clientUuid, $processed, $finalLatitude, $finalLongitude);
         } finally {
             $processed->cleanup();
+        }
+    }
+
+    private function uploadAndPersistEvidence(
+        Incident|Observation|InvestigationUpdate $parent,
+        User $uploader,
+        ?string $clientUuid,
+        ProcessedImage $processed,
+        ?float $finalLatitude,
+        ?float $finalLongitude
+    ): Evidence {
+        $diskName = config('filesystems.evidence_disk', 's3');
+        $disk = Storage::disk($diskName);
+        $filePath = $this->generateStoragePath($processed->extension());
+        $uploadAttempted = false;
+
+        try {
+            $this->uploadToPrivateStorage($disk, $diskName, $filePath, $processed->tempPath, $uploadAttempted);
+
+            return $this->persistEvidenceRecord(
+                $parent,
+                $uploader,
+                $clientUuid,
+                $filePath,
+                $processed,
+                $finalLatitude,
+                $finalLongitude
+            );
+        } catch (Throwable $e) {
+            if ($uploadAttempted) {
+                $this->rollbackUploadedFile($disk, $filePath);
+            }
+
+            throw $e;
         }
     }
 
