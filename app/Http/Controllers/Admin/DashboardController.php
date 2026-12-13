@@ -30,23 +30,47 @@ class DashboardController extends Controller
     {
         [$year, $month] = $this->resolvePeriod($request);
 
-        return view('admin.dashboard', array_merge(
-            [
-                'year' => $year,
-                'month' => $month,
-                'tahunTersedia' => range((int) now()->year, 2024, -1),
-            ],
+        return view('admin.dashboard', $this->buildDashboardData($request, $year, $month));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildDashboardData(Request $request, int $year, int $month): array
+    {
+        return array_merge(
+            $this->buildBasicPeriodData($year, $month),
             $this->buildPeriodMetrics($year, $month),
             $this->buildOverallKpis(),
             $this->buildCategoryMetrics($year, $month),
-            [
-                'laporan7Hari' => $this->buildSevenDayTrend(),
-                'perluTindakan' => $this->fetchPendingVerificationQueue(),
-                'poinPetaJson' => $this->buildMapPoints($year, $month),
-            ],
+            $this->buildTrendAndQueueData($year, $month),
             $this->buildHighRiskAreas(),
             $this->buildClusterFilterData($request),
-        ));
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildBasicPeriodData(int $year, int $month): array
+    {
+        return [
+            'year' => $year,
+            'month' => $month,
+            'tahunTersedia' => range((int) now()->year, 2024, -1),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildTrendAndQueueData(int $year, int $month): array
+    {
+        return [
+            'laporan7Hari' => $this->buildSevenDayTrend(),
+            'perluTindakan' => $this->fetchPendingVerificationQueue(),
+            'poinPetaJson' => $this->buildMapPoints($year, $month),
+        ];
     }
 
     /**
@@ -184,37 +208,61 @@ class DashboardController extends Controller
      */
     private function buildHighRiskAreas(): array
     {
-        $activeIncidents = Incident::query()
-            ->with(['forestArea:id,name', 'riskLevel:id,name,sort_order'])
-            ->whereHas('caseStatus', fn ($q) => $q->whereIn('name', self::ACTIVE_CASE_STATUSES))
-            ->whereNotNull('forest_area_id')
-            ->get(['id', 'forest_area_id', 'risk_level_id']);
+        $activeIncidents = $this->fetchActiveIncidentsForRiskCalculation();
 
-        $areaBerisikoTinggi = $activeIncidents
-            ->groupBy('forest_area_id')
-            ->map(function (Collection $group, $forestAreaId): ?array {
-                $area = $group->first()?->forestArea ?? ForestArea::query()->find($forestAreaId);
-                if (! $area) {
-                    return null;
-                }
-
-                $score = $group->sum(fn (Incident $inc): int => max(1, (int) ($inc->riskLevel?->sort_order ?? 1)));
-
-                return [
-                    'forest_area_id' => $area->id,
-                    'name' => $area->name,
-                    'active_count' => $group->count(),
-                    'risk_score' => $score,
-                ];
-            })
-            ->filter()
-            ->sortByDesc('risk_score')
-            ->values()
-            ->take(5);
+        $areaBerisikoTinggi = $this->groupAndScoreByArea($activeIncidents);
 
         return [
             'areaBerisikoTinggi' => $areaBerisikoTinggi,
             'prioritasPatroliArea' => $areaBerisikoTinggi->first()['name'] ?? null,
+        ];
+    }
+
+    /**
+     * @return Collection<int, Incident>
+     */
+    private function fetchActiveIncidentsForRiskCalculation(): Collection
+    {
+        return Incident::query()
+            ->with(['forestArea:id,name', 'riskLevel:id,name,sort_order'])
+            ->whereHas('caseStatus', fn ($q) => $q->whereIn('name', self::ACTIVE_CASE_STATUSES))
+            ->whereNotNull('forest_area_id')
+            ->get(['id', 'forest_area_id', 'risk_level_id']);
+    }
+
+    /**
+     * @param  Collection<int, Incident>  $activeIncidents
+     * @return Collection<int, array<string, int|string>>
+     */
+    private function groupAndScoreByArea(Collection $activeIncidents): Collection
+    {
+        return $activeIncidents
+            ->groupBy('forest_area_id')
+            ->map(fn (Collection $group, $forestAreaId): ?array => $this->calculateAreaRisk($group, $forestAreaId))
+            ->filter()
+            ->sortByDesc('risk_score')
+            ->values()
+            ->take(5);
+    }
+
+    /**
+     * @param  Collection<int, Incident>  $group
+     */
+    private function calculateAreaRisk(Collection $group, int $forestAreaId): ?array
+    {
+        $area = $group->first()?->forestArea ?? ForestArea::query()->find($forestAreaId);
+
+        if (! $area) {
+            return null;
+        }
+
+        $score = $group->sum(fn (Incident $inc): int => max(1, (int) ($inc->riskLevel?->sort_order ?? 1)));
+
+        return [
+            'forest_area_id' => $area->id,
+            'name' => $area->name,
+            'active_count' => $group->count(),
+            'risk_score' => $score,
         ];
     }
 

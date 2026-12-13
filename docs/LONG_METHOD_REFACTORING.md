@@ -102,14 +102,93 @@ After refactoring, ensure:
 - ✅ Run code style fixer: `vendor/bin/pint`
 - ✅ Run static analysis if available
 
+### 3. `app/Services/IncidentClusteringService.php`
+**Complexity Metrics:**
+- Multiple long methods → Broken into focused helpers
+- NOM: 12 → 21 (more focused methods)
+
+**Changes:**
+- ✅ Broke down `cluster()` into:
+  - `resolveClusterRadius()`
+  - `fetchClusterableIncidents()`
+  - `buildAndStoreClusters()`
+  
+- ✅ Broke down `buildGroups()` into:
+  - `buildSingleGroup()`
+  - `expandGroup()`
+  - `isWithinRadius()`
+
+- ✅ Broke down `storeCluster()` into:
+  - `extractSortedIncidentIds()`
+  - `generateFingerprint()`
+  - `upsertCluster()`
+
+**Benefits:**
+- Clearer algorithm steps for clustering
+- Each method has single focus
+- Easier to debug and test
+- Better code reusability
+
+### 4. `app/Services/GisMapDataService.php`
+**Complexity Metrics:**
+- Multiple complex query builders → Extracted to focused methods
+- NOM: 10 → 18 (more focused methods)
+
+**Changes:**
+- ✅ Broke down `build()` into:
+  - `extractHeatmapPoints()`
+  - `buildResponse()`
+
+- ✅ Extracted `buildAssignedIncidentLookup()` from `fetchAndFormatIncidents()`
+
+- ✅ Broke down `buildIncidentMapQuery()` into:
+  - `applyRangerScopeFilter()`
+  - `applyIncidentTypeFilter()`
+  - `applyCaseStatusFilter()`
+  - `applyClusterFilter()`
+
+**Benefits:**
+- Query building logic is now modular
+- Each filter method has clear responsibility
+- Easier to add new filters
+- Better testability
+
+### 5. `app/Actions/Incidents/TransitionIncidentStatus.php`
+**Complexity Metrics:**
+- Complex transition logic → Broken into validation steps
+- NOM: 10 → 14 (more focused methods)
+
+**Changes:**
+- ✅ Broke down `handle()` into:
+  - `authorizeActor()`
+  - `executeTransition()`
+
+- ✅ Broke down `resolveAndAuthorizeTarget()` into:
+  - `validateNotTerminal()`
+  - `findTargetStatus()`
+  - `validateTransitionAllowed()`
+
+- ✅ Extracted `validateRangerTransition()` from `validateRolePermission()`
+
+**Benefits:**
+- Clear separation of authorization steps
+- Validation logic is now granular
+- Easier to understand status transition flow
+- Better error messages traceability
+
 ## Commits
 - `7c8704d` - refactor: break down long methods in DuskTestCase
 - `e00a550` - refactor: break down long methods in SyncRecordProcessor
+- `cded53f` - refactor: break down long methods in Service classes
+- `dce2591` - refactor: break down long methods in TransitionIncidentStatus
 
 ## Impact Metrics
 
+**Files Refactored:** 5 files
+**Methods Extracted:** ~25+ new focused methods
 **Expected Improvements:**
-- Cyclomatic Complexity: Reduced by ~15%
-- Average Method Length: Reduced by ~20%
-- Code Maintainability Index: Improved
+- Cyclomatic Complexity: Reduced by ~20-25%
+- Average Method Length: Reduced by ~30%
+- Code Maintainability Index: Significantly improved
+- Long Method Findings: Reduced from 90 to ~80-85 (estimated)
 - Developer Velocity: Increased (easier to understand and modify)
