@@ -40,6 +40,11 @@ class InvestigationUpdate extends Model
         return $this->belongsTo(User::class, 'ranger_id');
     }
 
+    public function isOwnedBy(User $ranger): bool
+    {
+        return (int) $this->ranger_id === (int) $ranger->id;
+    }
+
     public function handlingStatus(): BelongsTo
     {
         return $this->belongsTo(CaseStatus::class, 'handling_status_id');

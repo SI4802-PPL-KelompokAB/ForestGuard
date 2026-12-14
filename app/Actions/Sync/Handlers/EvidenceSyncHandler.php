@@ -105,14 +105,14 @@ class EvidenceSyncHandler implements SyncEntityHandler
     private function isOwnedByRanger(Incident|Observation|InvestigationUpdate $parent, User $ranger): bool
     {
         if ($parent instanceof Observation) {
-            return (int) $parent->patrol?->ranger_id === (int) $ranger->id;
+            return $parent->isOwnedBy($ranger);
         }
 
         if ($parent instanceof Incident) {
-            return (int) $parent->reporter_id === (int) $ranger->id
-                || (int) $parent->patrol?->ranger_id === (int) $ranger->id;
+            return $parent->isReportedBy($ranger)
+                || $parent->patrol?->isOwnedBy($ranger) === true;
         }
 
-        return (int) $parent->ranger_id === (int) $ranger->id;
+        return $parent->isOwnedBy($ranger);
     }
 }
