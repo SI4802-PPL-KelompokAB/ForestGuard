@@ -116,10 +116,11 @@ abstract class DuskTestCase extends BaseTestCase
 
     private static function registerStepNoticeMacro(): void
     {
-        Browser::macro('stepNotice', function (string $text, ?int $ms = 2500) {
+        $bannerHtml = self::getBannerElementScript();
+        
+        Browser::macro('stepNotice', function (string $text, ?int $ms = 2500) use ($bannerHtml) {
             /** @var Browser $this */
             $escaped = json_encode($text);
-            $bannerHtml = static::getBannerElementScript();
             $this->script("{$bannerHtml}
                 banner.innerHTML = '<span style=\"width:10px;height:10px;background:#22c55e;border-radius:50%;display:inline-block;box-shadow:0 0 10px #22c55e;\"></span> ' + {$escaped};
             ");
