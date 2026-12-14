@@ -76,19 +76,21 @@ class SyncRecordProcessor
         $payload = $this->payload($record, [
             'incident_type_id', 'forest_area_id', 'description', 'latitude', 'longitude', 'occurred_at',
         ]);
-        $statusId = $payload['case_status_id'] ?? CaseStatus::query()->where('name', 'Reported')->value('id');
-
-        if ($statusId === null) {
-            throw ValidationException::withMessages(['case_status_id' => 'Status awal insiden tidak tersedia.']);
-        }
 
         $existing = Incident::query()->where('client_uuid', $record->client_uuid)->first();
 
         if ($existing !== null) {
-            abort_unless($existing->reporter_id === $record->user_id, 403);
+            $this->ensureOwnership($existing, $record->user_id, 'reporter_id');
 
             return $existing;
         }
+
+        return $this->createIncident($record, $payload);
+    }
+
+    private function createIncident(SyncRecord $record, array $payload): Incident
+    {
+        $statusId = $this->resolveIncidentStatusId($payload);
 
         return Incident::query()->create([
             'code' => $payload['code'] ?? 'INC-OFF-'.Str::upper(Str::random(10)),
@@ -107,6 +109,22 @@ class SyncRecordProcessor
         ]);
     }
 
+    private function resolveIncidentStatusId(array $payload): int
+    {
+        $statusId = $payload['case_status_id'] ?? CaseStatus::query()->where('name', 'Reported')->value('id');
+
+        if ($statusId === null) {
+            throw ValidationException::withMessages(['case_status_id' => 'Status awal insiden tidak tersedia.']);
+        }
+
+        return $statusId;
+    }
+
+    private function ensureOwnership(Model $model, int $userId, string $column = 'user_id'): void
+    {
+        abort_unless($model->getAttribute($column) === $userId, 403);
+    }
+
     private function persistObservation(SyncRecord $record): Observation
     {
         $payload = $this->payload($record, [
@@ -116,7 +134,7 @@ class SyncRecordProcessor
         $existing = Observation::query()->where('client_uuid', $record->client_uuid)->first();
 
         if ($existing !== null) {
-            abort_unless($existing->patrol_id === $patrol->id, 403);
+            $this->ensureOwnership($existing, $patrol->id, 'patrol_id');
 
             return $existing;
         }
@@ -139,7 +157,7 @@ class SyncRecordProcessor
         $existing = Patrol::query()->where('client_uuid', $record->client_uuid)->first();
 
         if ($existing !== null) {
-            abort_unless($existing->ranger_id === $record->user_id, 403);
+            $this->ensureOwnership($existing, $record->user_id, 'ranger_id');
 
             return $existing;
         }
@@ -187,11 +205,16 @@ class SyncRecordProcessor
         $existing = PatrolCheckpoint::query()->where('client_uuid', $record->client_uuid)->first();
 
         if ($existing !== null) {
-            abort_unless($existing->patrol_id === $patrol->id, 403);
+            $this->ensureOwnership($existing, $patrol->id, 'patrol_id');
 
             return $existing;
         }
 
+        return $this->createPatrolCheckpoint($record, $patrol, $payload);
+    }
+
+    private function createPatrolCheckpoint(SyncRecord $record, Patrol $patrol, array $payload): PatrolCheckpoint
+    {
         $checkpoint = app(RecordPatrolCheckpoint::class)->handle(
             $record->user,
             $patrol->id,
@@ -226,7 +249,7 @@ class SyncRecordProcessor
         $existing = Evidence::query()->where('client_uuid', $record->client_uuid)->first();
 
         if ($existing !== null) {
-            abort_unless($existing->uploaded_by === $record->user_id, 403);
+            $this->ensureOwnership($existing, $record->user_id, 'uploaded_by');
 
             return $existing;
         }

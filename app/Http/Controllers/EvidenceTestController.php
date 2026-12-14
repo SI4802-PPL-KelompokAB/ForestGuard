@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Evidence\EvidenceUploadData;
 use App\Actions\Evidence\StoreEvidence;
 use App\Http\Requests\StoreEvidenceRequest;
 use App\Models\Incident;
@@ -55,14 +56,14 @@ class EvidenceTestController extends Controller
         // Resolusi entitas induk dari insiden yang dipilih
         $parent = $request->resolveParent();
 
-        $evidence = $action->handle(
-            parent: $parent,
-            file: $file,
-            uploader: $request->user(),
-            clientUuid: $request->input('client_uuid'),
-            browserLatitude: $request->filled('latitude') ? (float) $request->input('latitude') : null,
-            browserLongitude: $request->filled('longitude') ? (float) $request->input('longitude') : null,
-        );
+        $evidence = $action->handle(new EvidenceUploadData([
+            'parent' => $parent,
+            'file' => $file,
+            'uploader' => $request->user(),
+            'client_uuid' => $request->input('client_uuid'),
+            'browser_latitude' => $request->filled('latitude') ? (float) $request->input('latitude') : null,
+            'browser_longitude' => $request->filled('longitude') ? (float) $request->input('longitude') : null,
+        ]));
 
         $savedBytes = max(0, $originalSize - $evidence->file_size);
         $savedPercent = $originalSize > 0 ? round(($savedBytes / $originalSize) * 100, 1) : 0;

@@ -1,41 +1,143 @@
 @import 'tailwindcss';
+@import './tokens.css';
+@import './ui.css';
+@import './shell.css';
+@import './base.css';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';
 @source '../**/*.js';
 
-@theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
-    --color-forest-50: #f1f8f3;
-    --color-forest-100: #dcefe2;
-    --color-forest-600: #1f7a45;
-    --color-forest-700: #166534;
-    --color-forest-800: #14532d;
-    --color-forest-900: #0f3d22;
+@theme inline {
+    --font-sans: var(--f-b);
+    --font-display: var(--f-d);
+    --font-mono: var(--f-m);
+    --color-canvas: var(--bg);
+    --color-surface: var(--surface);
+    --color-raised: var(--raised);
+    --color-ink: var(--ink);
+    --color-muted: var(--ink2);
+    --color-line: var(--line);
+    --color-pine: var(--pine);
+    --color-on-pine: var(--on-pine);
+    --color-signal: var(--signal);
+    --color-white: var(--surface);
+    --color-forest-50: var(--pine-soft);
+    --color-forest-100: var(--pine-soft);
+    --color-forest-200: var(--line);
+    --color-forest-300: var(--control-line);
+    --color-forest-500: var(--pine);
+    --color-forest-600: var(--pine);
+    --color-forest-700: var(--pine);
+    --color-forest-800: var(--pine);
+    --color-forest-900: var(--ink);
+    --color-forest-950: var(--ink);
+    --color-slate-50: var(--bg);
+    --color-slate-100: var(--line2);
+    --color-slate-200: var(--line);
+    --color-slate-300: var(--control-line);
+    --color-slate-400: var(--ink2);
+    --color-slate-500: var(--ink2);
+    --color-slate-600: var(--ink2);
+    --color-slate-700: var(--ink);
+    --color-slate-800: var(--ink);
+    --color-slate-900: var(--ink);
+    --color-slate-950: var(--shade);
+    --color-emerald-50: var(--ok-soft);
+    --color-emerald-100: var(--ok-soft);
+    --color-emerald-200: var(--ok-soft);
+    --color-emerald-300: var(--ok);
+    --color-emerald-400: var(--ok);
+    --color-emerald-500: var(--ok);
+    --color-emerald-600: var(--ok-ink);
+    --color-emerald-700: var(--ok-ink);
+    --color-emerald-800: var(--ok-ink);
+    --color-emerald-900: var(--ok-ink);
+    --color-emerald-950: var(--ok-ink);
+    --color-amber-50: var(--warn-soft);
+    --color-amber-100: var(--warn-soft);
+    --color-amber-200: var(--warn-soft);
+    --color-amber-300: var(--warn);
+    --color-amber-400: var(--warn);
+    --color-amber-500: var(--warn);
+    --color-amber-600: var(--warn-ink);
+    --color-amber-700: var(--warn-ink);
+    --color-amber-800: var(--warn-ink);
+    --color-amber-900: var(--warn-ink);
+    --color-red-50: var(--bad-soft);
+    --color-red-100: var(--bad-soft);
+    --color-red-200: var(--bad-soft);
+    --color-red-500: var(--bad);
+    --color-red-600: var(--bad-ink);
+    --color-red-700: var(--bad-ink);
+    --color-red-800: var(--bad-ink);
+    --color-red-900: var(--bad-ink);
+    --color-red-950: var(--bad-ink);
+    --color-rose-50: var(--bad-soft);
+    --color-rose-100: var(--bad-soft);
+    --color-rose-500: var(--bad);
+    --color-rose-600: var(--bad-ink);
+    --color-rose-700: var(--bad-ink);
+    --color-rose-800: var(--bad-ink);
+    --color-sky-50: var(--info-soft);
+    --color-sky-100: var(--info-soft);
+    --color-sky-200: var(--info-soft);
+    --color-sky-600: var(--info-ink);
+    --color-sky-800: var(--info-ink);
+    --color-blue-50: var(--info-soft);
+    --color-blue-200: var(--info-soft);
+    --color-blue-300: var(--info);
+    --color-blue-500: var(--info);
+    --color-blue-600: var(--info-ink);
+    --color-blue-700: var(--info-ink);
+    --color-blue-950: var(--info-ink);
+    --color-orange-50: var(--signal-soft);
+    --color-orange-100: var(--signal-soft);
+    --color-orange-200: var(--signal-soft);
+    --color-orange-500: var(--signal);
+    --color-orange-600: var(--signal-ink);
+    --color-orange-700: var(--signal-ink);
+    --color-orange-800: var(--signal-ink);
+    --color-orange-900: var(--signal-ink);
+    --color-purple-50: var(--violet-soft);
+    --color-purple-200: var(--violet-soft);
+    --color-purple-500: var(--violet);
+    --color-purple-600: var(--violet-ink);
+    --color-purple-700: var(--violet-ink);
+    --color-purple-900: var(--violet-ink);
 }
 
-body {
-    min-height: 100dvh;
-}
+.fg-app h1 { font-size: clamp(28px, 3vw, 34px); }
+.fg-app h2:not(.fg-kpi__label) { font-family: var(--f-d); font-size: clamp(21px, 2vw, 26px); line-height: 1.08; }
+.fg-app :is(input:not([type='checkbox'], [type='radio'], [type='file'], [type='range']), select, textarea) { border: 1px solid var(--control-line); border-radius: var(--radius-s); background-color: var(--raised); color: var(--ink); }
+.fg-app :is(input, select, textarea):disabled { opacity: .65; }
+.fg-app :is(input[name='latitude'], input[name='longitude'], input[name='gps_accuracy'], input[name$='_latitude'], input[name$='_longitude']) { font-family: var(--f-m); }
+.fg-app :is(.bg-forest-600, .bg-forest-700, .bg-forest-800).text-white { color: var(--on-pine); }
+.fg-app :is(.bg-orange-500, .bg-orange-600).text-white { color: var(--signal-text); }
+.fg-app :is(.bg-red-500, .bg-red-600, .bg-rose-600).text-white { background-color: var(--bad); color: var(--on-deep); }
+:root:is([data-theme='dark'], [data-system-theme='dark']:not([data-theme])) .fg-app :is(.bg-red-500, .bg-red-600, .bg-rose-600).text-white { color: var(--bg); }
+.fg-app .shadow-sm:not(.leaflet-container *) { box-shadow: none; }
+.fg-app :is(.text-red-500, .text-red-600, .text-rose-600) { color: var(--bad-ink); }
+.fg-app :is(.text-amber-500, .text-amber-600) { color: var(--warn-ink); }
+.fg-app :is(.text-orange-500, .text-orange-600) { color: var(--signal-ink); }
+.fg-app .fg-hero :is(h1, h2, p) { color: inherit; }
+.fg-app .fg-hero .fg-contour { opacity: .12; }
+.fg-app [data-kpi-value] { font-family: var(--f-d); }
+.fg-app table thead { text-transform: uppercase; font-size: 11px; letter-spacing: .07em; background: var(--pine-soft); }
+.fg-app table tbody tr:hover { background: color-mix(in srgb, var(--pine) 5%, var(--surface)); }
+.fg-app table :is(th, td) { vertical-align: top; }
+.fg-app table :is(th, td).text-right { font-variant-numeric: tabular-nums; }
+.fg-app :is(button, a, summary) { scroll-margin-block: 8px 86px; }
 
-#patrol-map {
-    height: 450px !important;
-    min-height: 450px !important;
-    width: 100% !important;
-    display: block !important;
-    position: relative !important;
-}
+#patrol-map { min-height: 360px; width: 100%; }
+.leaflet-container { background: var(--area) !important; font-family: var(--f-b) !important; }
+.leaflet-pane > :is(canvas, svg) { max-width: none; }
+.leaflet-tile-pane { filter: saturate(.66) sepia(.12) hue-rotate(13deg); }
+:root:is([data-theme='dark'], [data-system-theme='dark']:not([data-theme])) .leaflet-tile-pane { filter: invert(.88) hue-rotate(175deg) saturate(.65) brightness(.87); }
+.leaflet-container :is(.leaflet-bar a, .leaflet-popup-content-wrapper, .leaflet-popup-tip, .leaflet-control-attribution) { background: var(--raised); color: var(--ink); }
+.leaflet-container :is(.leaflet-popup-content a, .leaflet-control-attribution a) { color: var(--pine); text-decoration: underline; }
+.leaflet-container .leaflet-control-zoom { border-color: var(--control-line); box-shadow: var(--shadow-2); }
 
-.leaflet-container {
-    height: 100% !important;
-    min-height: 450px !important;
-    width: 100% !important;
-    background: #e2e8f0;
-}
-
-.leaflet-control-zoom {
-    border: 0 !important;
-    box-shadow: 0 10px 15px -3px rgba(15, 23, 42, 0.18) !important;
+@media (max-width: 860px) {
+    .fg-field-role main :is(button:not(.leaflet-container button), input:not([type='radio'], [type='checkbox']), select) { min-height: 44px; }
 }

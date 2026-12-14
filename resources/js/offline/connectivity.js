@@ -15,11 +15,13 @@ import {
     getEffectivePatrolStatus,
     getOfflineObservationByUuid,
     getPatrolOfflineOverlay,
+    getQueueCounts,
     getQueueSummary,
     getReferenceData,
     getSyncQueue,
     hasActiveInProgressPatrol,
     isWithinWestJava,
+    listQueueRecords,
     markTracksSynced,
     recordCheckpointOffline,
     recordObservationOffline,
@@ -28,6 +30,7 @@ import {
     updateLocalEntityStatus,
     updateSyncQueueItem,
 } from './repository';
+import { createSyncApi } from './sync-engine';
 
 const SYNCABLE_ENTITY_TYPES = new Set([
     'incident',
@@ -39,6 +42,9 @@ const SYNCABLE_ENTITY_TYPES = new Set([
 ]);
 
 let activeSyncPromise = null;
+let onlineSyncTimer = null;
+let pageIsLeaving = false;
+const ONLINE_SYNC_DEBOUNCE_MS = 500;
 
 export function getRangerContext() {
     const roleMeta = document.querySelector('meta[name="fg-user-role"]');
@@ -243,6 +249,7 @@ async function syncBootstrapAndPrecache(userId) {
         }
 
         await saveReferenceData(userId, data);
+        window.dispatchEvent(new Event('fg:reference-ready'));
 
         const currentPagePath = window.location.pathname;
         const pages = new Set(Array.isArray(data.precache_pages) ? data.precache_pages : []);
@@ -463,19 +470,16 @@ function attachLogoutGuard(userId) {
 
             event.preventDefault();
 
-            let summary = { pending: 0, failed: 0 };
+            let summary = { pending: window.__fgPendingSyncCount || 0, failed: 0 };
             try {
-                summary = await Promise.race([
-                    getQueueSummary(userId),
-                    new Promise((resolve) => window.setTimeout(() => resolve({ pending: window.__fgPendingSyncCount || 0, failed: 0 }), 350)),
-                ]);
+                summary = await getQueueSummary(userId);
             } catch {
                 // Allow logout cleanly
             }
 
             const unsyncedCount = (summary.pending || 0) + (summary.failed || 0);
             if (unsyncedCount > 0) {
-                const warningMessage = `Masih ada ${summary.pending} data tertunda dan ${summary.failed} data gagal sinkronisasi yang belum terkirim ke server. Data tertunda Anda akan tetap tersimpan aman di perangkat. Tetap keluar dari akun?`;
+                const warningMessage = `Masih ada ${unsyncedCount} data tertunda atau gagal disinkronkan (${summary.pending} tertunda, ${summary.failed} gagal) yang belum terkirim ke server. Data tetap tersimpan aman di perangkat. Tetap keluar dari akun?`;
                 const confirmed = await askLogoutConfirmation(warningMessage);
                 if (!confirmed) {
                     return;
@@ -502,21 +506,18 @@ function askLogoutConfirmation(messageText) {
     const cancelBtn = document.querySelector('[data-confirm-cancel]');
     const proceedBtn = document.querySelector('[data-confirm-continue]');
 
-    if (!modal || !messageEl || !cancelBtn || !proceedBtn) {
+    if (!modal?.showModal || !messageEl || !cancelBtn || !proceedBtn) {
         return Promise.resolve(window.confirm(messageText));
     }
 
     return new Promise((resolve) => {
         messageEl.textContent = messageText;
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
-        proceedBtn.focus();
-
         const cleanup = (answer) => {
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
             cancelBtn.removeEventListener('click', onCancel);
             proceedBtn.removeEventListener('click', onProceed);
+            modal.removeEventListener('close', onCancel);
+            modal.classList.remove('flex');
+            if (modal.open) modal.close();
             resolve(answer);
         };
 
@@ -525,6 +526,10 @@ function askLogoutConfirmation(messageText) {
 
         cancelBtn.addEventListener('click', onCancel, { once: true });
         proceedBtn.addEventListener('click', onProceed, { once: true });
+        modal.addEventListener('close', onCancel, { once: true });
+        modal.showModal();
+        modal.classList.add('flex');
+        cancelBtn.focus();
     });
 }
 
@@ -535,6 +540,8 @@ export async function initRangerOfflineSupport() {
     }
 
     const { userId } = ctx;
+    const syncApi = createSyncApi(userId);
+    window.ForestGuardSync = syncApi;
 
     window.ForestGuardOffline = {
         userId,
@@ -552,6 +559,11 @@ export async function initRangerOfflineSupport() {
         updateLocalEntityStatus: (storeName, clientUuid, updates, id = userId) => updateLocalEntityStatus(id, storeName, clientUuid, updates),
         flushSyncQueue: () => flushSyncQueue(userId),
         getQueueSummary: (id = userId) => getQueueSummary(id),
+        getCounts: (id = userId) => getQueueCounts(id),
+        listRecords: (filter = {}, id = userId) => listQueueRecords(id, filter),
+        syncNow: () => syncApi.syncNow(),
+        retryRecord: (clientUuid) => syncApi.retryRecord(clientUuid),
+        retryAllFailed: () => syncApi.retryAllFailed(),
         getReferenceData: (id = userId) => getReferenceData(id),
         saveReferenceData: (data, id = userId) => saveReferenceData(id, data),
         clearReferenceData: (id = userId) => clearReferenceData(id),
@@ -577,8 +589,27 @@ export async function initRangerOfflineSupport() {
         escapeHtml,
     };
 
-    updateConnectivityBadges(navigator.onLine);
+    window.addEventListener('fg:offline-queue-updated', () => {
+        refreshSummaryWidgets(userId);
+    });
+
+    const incidentSupportReady = initRangerIncidentOfflineSupport();
+
+    const renderConnectivity = () => updateConnectivityBadges(navigator.onLine);
+    window.addEventListener('online', renderConnectivity);
+    window.addEventListener('offline', renderConnectivity);
+    renderConnectivity();
     attachLogoutGuard(userId);
+
+    await openDatabase(userId).then((db) => db.close()).catch(() => null);
+
+    if (navigator.onLine) {
+        const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
+        if (counts.pending > 0) {
+            await syncApi.syncNow().catch(() => null);
+            await refreshSummaryWidgets(userId);
+        }
+    }
 
     if ('serviceWorker' in navigator) {
         try {
@@ -588,10 +619,9 @@ export async function initRangerOfflineSupport() {
         }
     }
 
-    await openDatabase(userId).then((db) => db.close()).catch(() => null);
     await hydratePatrolShowFromOffline();
     await hydratePatrolIndexFromOffline();
-    await initRangerIncidentOfflineSupport();
+    await incidentSupportReady;
     await refreshSummaryWidgets(userId);
     window.dispatchEvent(new CustomEvent('fg:offline-ready', { detail: { userId } }));
 
@@ -602,17 +632,36 @@ export async function initRangerOfflineSupport() {
     }
 
     window.addEventListener('online', async () => {
-        updateConnectivityBadges(true);
-        await syncBootstrapAndPrecache(userId);
-        await flushSyncQueue(userId);
-        await refreshSummaryWidgets(userId);
+        window.clearTimeout(onlineSyncTimer);
+        onlineSyncTimer = window.setTimeout(async () => {
+            onlineSyncTimer = null;
+            const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
+            if (pageIsLeaving) {
+                return;
+            }
+            if (counts.pending > 0) {
+                await syncApi.syncNow().catch(() => null);
+            }
+            if (pageIsLeaving) {
+                return;
+            }
+            await syncBootstrapAndPrecache(userId);
+            if (pageIsLeaving) {
+                return;
+            }
+            await flushSyncQueue(userId);
+            await refreshSummaryWidgets(userId);
+        }, ONLINE_SYNC_DEBOUNCE_MS);
     });
 
-    window.addEventListener('offline', () => {
-        updateConnectivityBadges(false);
+    window.addEventListener('pagehide', () => {
+        pageIsLeaving = true;
+        window.clearTimeout(onlineSyncTimer);
+        onlineSyncTimer = null;
     });
-
-    window.addEventListener('fg:offline-queue-updated', () => {
-        refreshSummaryWidgets(userId);
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            pageIsLeaving = false;
+        }
     });
 }

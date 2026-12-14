@@ -4,7 +4,8 @@
 
 @section('content')
 <div class="mx-auto max-w-3xl space-y-6">
-    <div>
+    <div class="fg-hero">
+        <x-ui.contour />
         <h1 class="text-2xl font-bold text-forest-950">Lapor Insiden Lapangan (Ranger)</h1>
         <p class="text-sm text-slate-600">Catat temuan ancaman atau perusakan hutan dari patroli lapangan.</p>
     </div>
@@ -39,7 +40,7 @@
         @if ($sourceObservation)
             <p class="mb-4 text-sm text-slate-600">Dari observasi {{ $sourceObservation->category->value }} pada patroli {{ $sourceObservation->patrol->code }}. Periksa rincian, pilih jenis insiden, dan lampirkan foto sebelum mengirim laporan.</p>
         @endif
-        <form method="POST" action="{{ route('ranger.incidents.store') }}" enctype="multipart/form-data" id="incidentForm" data-offline-incident="true" class="space-y-6">
+        <form method="POST" action="{{ route('ranger.incidents.store') }}" enctype="multipart/form-data" id="incidentForm" data-offline-incident="true" data-timezone="{{ config('app.timezone') }}" class="space-y-6">
             @csrf
             <input type="hidden" name="client_uuid" id="client_uuid" value="{{ old('client_uuid', (string) Illuminate\Support\Str::uuid()) }}">
             @if ($sourceObservation || $activePatrol)
@@ -50,17 +51,18 @@
             @endif
 
             {{-- 1. Jenis Insiden --}}
-            <div>
-                <label class="block text-sm font-semibold text-slate-800 mb-2">Jenis Kejadian / Ancaman <span class="text-red-500">*</span></label>
+            <fieldset>
+                <legend class="mb-2 text-sm font-semibold">Jenis Kejadian / Ancaman <span class="text-red-500" aria-hidden="true">*</span></legend>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     @foreach ($incidentTypes as $type)
                         <label class="flex items-center gap-3 p-3 border rounded-xl cursor-pointer hover:border-forest-600 transition-all {{ old('incident_type_id') == $type->id ? 'border-forest-600 bg-forest-50/50 ring-2 ring-forest-600/20' : 'border-slate-200 bg-white' }}">
                             <input type="radio" name="incident_type_id" value="{{ $type->id }}" class="text-forest-600 focus:ring-forest-500" {{ old('incident_type_id') == $type->id ? 'checked' : '' }} required>
+                            <x-ui.type-badge :name="$type->name" />
                             <span class="text-sm font-medium text-slate-800">{{ $type->name }}</span>
                         </label>
                     @endforeach
                 </div>
-            </div>
+            </fieldset>
 
             {{-- 2. Kawasan Hutan --}}
             <div>
@@ -90,16 +92,16 @@
                     <label for="description" class="block text-sm font-semibold text-slate-800">Uraian / Rincian Kejadian <span class="text-red-500">*</span></label>
                     <span id="charCount" class="text-xs text-slate-500">0 / min 15 karakter</span>
                 </div>
-                <textarea name="description" id="description" rows="4"
+                <textarea name="description" id="description" rows="4" aria-describedby="charCount"
                           class="w-full rounded-lg border-slate-300 shadow-sm focus:border-forest-600 focus:ring-forest-500 text-sm"
                           placeholder="Jelaskan temuan di lapangan secara detail (minimal 15 karakter)..." required>{{ old('description', $sourceObservation?->description) }}</textarea>
             </div>
 
             {{-- 5. Foto Bukti --}}
             <div>
-                <label class="block text-sm font-semibold text-slate-800 mb-1">Foto Bukti Lapangan <span class="text-red-500">*</span></label>
-                <p class="text-xs text-slate-500 mb-2">Format: JPG, JPEG, PNG. Ukuran maksimal: 5MB.</p>
-                <input type="file" name="photo" id="photo" accept="image/jpeg,image/png,image/jpg"
+                <label for="photo" class="block text-sm font-semibold text-slate-800 mb-1">Foto Bukti Lapangan <span class="text-red-500">*</span></label>
+                <p id="photo-format" class="text-xs text-slate-500 mb-2">Format: JPG, JPEG, PNG. Ukuran maksimal: 5MB.</p>
+                <input type="file" name="photo" id="photo" aria-describedby="photo-format" accept="image/jpeg,image/png,image/jpg"
                        class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-forest-50 file:text-forest-700 hover:file:bg-forest-100" required>
                 <div id="photoPreview" class="mt-3 hidden">
                     <img src="" alt="Pratinjau Foto" class="max-h-48 rounded-lg border border-slate-200 object-cover">
@@ -111,9 +113,9 @@
 
             {{-- Submit Button --}}
             <div class="pt-2">
-                <button type="submit" id="btnSubmit" class="w-full sm:w-auto px-6 py-2.5 bg-forest-700 text-white font-semibold rounded-lg hover:bg-forest-800 shadow-sm transition flex items-center justify-center gap-2">
+                <x-ui.btn type="submit" id="btnSubmit" variant="sig" size="lg" class="w-full sm:w-auto">
                     Kirim Laporan
-                </button>
+                </x-ui.btn>
             </div>
         </form>
     </x-card>

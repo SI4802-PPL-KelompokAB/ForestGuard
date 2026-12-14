@@ -4,7 +4,8 @@
 
 @section('content')
 <div class="mx-auto max-w-5xl space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="fg-hero flex flex-wrap items-center justify-between gap-3">
+        <x-ui.contour />
         <h1 class="text-2xl font-bold text-forest-950">Riwayat koreksi cluster</h1>
         <a class="text-sm font-semibold text-forest-800 hover:underline" href="{{ route('admin.incident-clusters.index') }}">Kembali ke daftar cluster</a>
     </div>

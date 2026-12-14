@@ -23,16 +23,7 @@ class ForestAreaController extends Controller
         $status = $request->string('status')->toString();
         $q = $request->string('q')->trim()->toString();
 
-        $forestAreas = ForestArea::query()
-            ->when($status === 'terhapus', fn ($query) => $query->onlyTrashed())
-            ->when($status === 'aktif', fn ($query) => $query->withoutTrashed())
-            ->when($q !== '', function ($query) use ($q): void {
-                $like = '%'.addcslashes($q, '%_\\').'%';
-                $query->where(function ($query) use ($like): void {
-                    $query->where('name', 'like', $like)
-                        ->orWhere('description', 'like', $like);
-                });
-            })
+        $forestAreas = $this->buildForestAreaQuery($status, $q)
             ->withCount('checkpoints')
             ->orderBy('name')
             ->paginate(15)
@@ -43,6 +34,36 @@ class ForestAreaController extends Controller
             'status' => $status,
             'q' => $q,
         ]);
+    }
+
+    private function buildForestAreaQuery(string $status, string $q): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = ForestArea::query();
+
+        $this->applyStatusFilter($query, $status);
+        $this->applySearchFilter($query, $q);
+
+        return $query;
+    }
+
+    private function applyStatusFilter(\Illuminate\Database\Eloquent\Builder $query, string $status): void
+    {
+        match ($status) {
+            'terhapus' => $query->onlyTrashed(),
+            'aktif' => $query->withoutTrashed(),
+            default => null,
+        };
+    }
+
+    private function applySearchFilter(\Illuminate\Database\Eloquent\Builder $query, string $q): void
+    {
+        if ($q !== '') {
+            $like = '%'.addcslashes($q, '%_\\').'%';
+            $query->where(function ($query) use ($like): void {
+                $query->where('name', 'like', $like)
+                    ->orWhere('description', 'like', $like);
+            });
+        }
     }
 
     public function create(): View

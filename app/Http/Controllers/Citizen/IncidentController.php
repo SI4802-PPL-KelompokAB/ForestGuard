@@ -11,6 +11,7 @@ use App\Models\Incident;
 use App\Models\IncidentType;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class IncidentController extends Controller
@@ -40,7 +41,16 @@ class IncidentController extends Controller
     {
         abort_unless($incident->reporter_id === $request->user()->id, 403);
 
-        $incident = Incident::query()
+        $incident = $this->loadIncidentDetail($incident->getKey());
+        $isRejected = $incident->caseStatus?->name === 'Rejected';
+        $timeline = $this->buildTimeline($incident, $isRejected);
+
+        return view('citizen.incidents.show', compact('incident', 'timeline', 'isRejected'));
+    }
+
+    private function loadIncidentDetail(int $incidentId): Incident
+    {
+        return Incident::query()
             ->select([
                 'id',
                 'code',
@@ -68,15 +78,23 @@ class IncidentController extends Controller
                     ->select('id', 'incident_id', 'from_status_id', 'to_status_id', 'changed_at')
                     ->orderBy('changed_at'),
             ])
-            ->findOrFail($incident->getKey());
+            ->findOrFail($incidentId);
+    }
 
+    /**
+     * Bangun daftar tahapan timeline status untuk tampilan detail laporan Citizen.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function buildTimeline(Incident $incident, bool $isRejected): Collection
+    {
         $statuses = CaseStatus::query()
             ->orderBy('sequence')
             ->get(['id', 'name', 'sequence', 'is_terminal']);
         $normalStatuses = $statuses
             ->reject(fn (CaseStatus $status): bool => $status->name === 'Rejected')
             ->values();
-        $isRejected = $incident->caseStatus?->name === 'Rejected';
+
         $currentStatusSequence = $incident->caseStatus?->sequence;
         $historyByStatus = $incident->statusHistories
             ->groupBy('to_status_id')
@@ -117,6 +135,6 @@ class IncidentController extends Controller
             ]);
         }
 
-        return view('citizen.incidents.show', compact('incident', 'timeline', 'isRejected'));
+        return $timeline;
     }
 }

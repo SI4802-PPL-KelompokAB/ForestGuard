@@ -4,7 +4,8 @@
 
 @section('content')
 <div class="mx-auto max-w-5xl space-y-6">
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="fg-hero flex flex-wrap items-center justify-between gap-3">
+        <x-ui.contour />
         <h1 class="text-2xl font-bold text-forest-950">Cluster #{{ $cluster->id }}</h1>
         <a href="{{ route('admin.incident-clusters.index') }}"
            class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
@@ -32,6 +33,26 @@
             </div>
         </dl>
     </x-card>
+
+    <x-ui.map-card label="Peta laporan anggota">
+        <div data-incident-cluster-map class="fg-dashboard-map" aria-label="Lokasi laporan anggota cluster"></div>
+        @php
+            $clusterMapData = [[
+                'id' => $cluster->id,
+                'centroid_latitude' => $cluster->centroid_latitude,
+                'centroid_longitude' => $cluster->centroid_longitude,
+                'radius_km' => $cluster->radius_km,
+                'report_count' => $cluster->incidents->count(),
+                'incidents' => $cluster->incidents->map(fn ($incident): array => [
+                    'code' => $incident->code,
+                    'latitude' => $incident->latitude,
+                    'longitude' => $incident->longitude,
+                    'type' => $incident->incidentType?->name,
+                ])->values(),
+            ]];
+        @endphp
+        <script id="incident-cluster-data" type="application/json">@json($clusterMapData)</script>
+    </x-ui.map-card>
 
     <x-card>
         <h2 class="text-base font-bold text-slate-900">Ringkasan penanganan laporan anggota</h2>
@@ -89,7 +110,7 @@
 
     <x-card class="overflow-hidden p-0">
         <h2 class="px-4 py-3 text-base font-bold text-slate-900">Laporan anggota</h2>
-        <div class="overflow-x-auto">
+        <x-ui.table label="Laporan anggota" class="fg-responsive-table">
             <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
                 <thead class="bg-slate-50 text-xs font-semibold text-slate-600">
                     <tr>
@@ -102,14 +123,14 @@
                 <tbody class="divide-y divide-slate-100">
                     @forelse ($cluster->incidents as $incident)
                         <tr>
-                            <td class="px-4 py-3">
+                            <td data-label="Laporan" class="px-4 py-3">
                                 <a href="{{ route('admin.incidents.show', $incident) }}"
                                    class="font-mono font-semibold text-forest-800 hover:underline">{{ $incident->code }}</a>
                                 <span class="block text-xs text-slate-600">{{ $incident->incidentType?->name ?? 'Tanpa jenis' }}</span>
                             </td>
-                            <td class="px-4 py-3">{{ $incident->forestArea?->name ?? 'Kawasan belum tercatat' }}</td>
-                            <td class="px-4 py-3">{{ $incident->caseStatus?->name ?? 'Status belum tercatat' }}</td>
-                            <td class="px-4 py-3">
+                            <td data-label="Kawasan" class="px-4 py-3">{{ $incident->forestArea?->name ?? 'Kawasan belum tercatat' }}</td>
+                            <td data-label="Status laporan" class="px-4 py-3">{{ $incident->caseStatus?->name ?? 'Status belum tercatat' }}</td>
+                            <td data-label="Ranger yang ditugaskan" class="px-4 py-3">
                                 {{ $incident->assignments->pluck('ranger.name')->filter()->unique()->sort()->implode(', ') ?: 'Belum ditugaskan' }}
                             </td>
                         </tr>
@@ -120,7 +141,7 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+        </x-ui.table>
     </x-card>
 </div>
 <script>

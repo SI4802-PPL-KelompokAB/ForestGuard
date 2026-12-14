@@ -1,0 +1,15 @@
+@extends('layouts.landing')
+
+@section('content')
+    @include('landing.hero')
+    @include('landing.context')
+    @include('landing.problems')
+    @include('landing.workflow')
+    @include('landing.features')
+    @include('landing.offline')
+    @include('landing.map')
+    @include('landing.sdg')
+    @include('landing.limitations')
+    @include('landing.faq')
+    @include('landing.cta')
+@endsection

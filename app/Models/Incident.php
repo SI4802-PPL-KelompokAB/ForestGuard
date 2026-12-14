@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasCoordinateCasts;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Incident extends Model
 {
-    use HasFactory;
+    use HasCoordinateCasts, HasFactory;
 
     public const PENDING_VERIFICATION_STATUSES = ['Reported', 'Under Verification'];
 
@@ -33,22 +34,42 @@ class Incident extends Model
         'resolved_at',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'latitude' => 'decimal:7',
-            'longitude' => 'decimal:7',
-            'gps_accuracy' => 'decimal:2',
-            'occurred_at' => 'datetime',
-            'resolved_at' => 'datetime',
-            'created_at' => 'datetime',
-            'updated_at' => 'datetime',
-        ];
-    }
+    /** @var array<string, string> */
+    protected $casts = [
+        'gps_accuracy' => 'decimal:2',
+        'occurred_at' => 'datetime',
+        'resolved_at' => 'datetime',
+        'created_at' => 'datetime',
+        'updated_at' => 'datetime',
+    ];
 
     public function reporter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reporter_id');
+    }
+
+    public function isReportedBy(User $user): bool
+    {
+        return (int) $this->reporter_id === (int) $user->id;
+    }
+
+    public function hasValidCoordinates(): bool
+    {
+        return is_numeric($this->latitude)
+            && is_numeric($this->longitude)
+            && (float) $this->latitude >= -90
+            && (float) $this->latitude <= 90
+            && (float) $this->longitude >= -180
+            && (float) $this->longitude <= 180;
+    }
+
+    /** @return array{0: ?float, 1: ?float} */
+    public function coordinates(): array
+    {
+        return [
+            $this->latitude !== null ? (float) $this->latitude : null,
+            $this->longitude !== null ? (float) $this->longitude : null,
+        ];
     }
 
     public function incidentType(): BelongsTo

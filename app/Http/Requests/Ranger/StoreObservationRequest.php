@@ -3,11 +3,14 @@
 namespace App\Http\Requests\Ranger;
 
 use App\Enums\ObservationCategory;
+use App\Http\Requests\Concerns\HasCoordinateRules;
 use App\Http\Requests\StoreEvidenceRequest;
 use Illuminate\Validation\Rule;
 
 class StoreObservationRequest extends StoreEvidenceRequest
 {
+    use HasCoordinateRules;
+
     public function authorize(): bool
     {
         if (! parent::authorize() || ! $this->user()->isRanger()) {
@@ -32,15 +35,13 @@ class StoreObservationRequest extends StoreEvidenceRequest
         $photoRules = parent::rules()['photo'];
         $photoRules[0] = 'nullable';
 
-        return [
+        return array_merge([
             'client_uuid' => ['required', 'uuid'],
             'category' => ['required', Rule::enum(ObservationCategory::class)],
             'description' => ['required', 'string', 'min:5'],
-            'latitude' => ['required', 'numeric', 'between:-90,90'],
-            'longitude' => ['required', 'numeric', 'between:-180,180'],
             'location_recorded_at' => ['required', 'date', 'before_or_equal:now'],
             'photo' => $photoRules,
-        ];
+        ], $this->coordinateRules());
     }
 
     public function fileField(): string
@@ -51,19 +52,23 @@ class StoreObservationRequest extends StoreEvidenceRequest
     /** @return array<string, string> */
     public function messages(): array
     {
-        return array_merge(parent::messages(), [
-            'description.required' => 'Catatan observasi wajib diisi.',
-            'description.min' => 'Catatan observasi minimal 5 karakter setelah trim.',
-            'category.required' => 'Kategori observasi wajib dipilih.',
-            'category.Illuminate\\Validation\\Rules\\Enum' => 'Kategori observasi tidak valid.',
-            'latitude.required' => 'Lokasi kejadian belum ditentukan. Ambil lokasi GPS atau pilih titik pada peta.',
-            'latitude.numeric' => 'Lokasi kejadian belum ditentukan. Ambil lokasi GPS atau pilih titik pada peta.',
-            'latitude.between' => 'Lokasi kejadian belum ditentukan. Ambil lokasi GPS atau pilih titik pada peta.',
-            'longitude.required' => 'Lokasi kejadian belum ditentukan. Ambil lokasi GPS atau pilih titik pada peta.',
-            'longitude.numeric' => 'Lokasi kejadian belum ditentukan. Ambil lokasi GPS atau pilih titik pada peta.',
-            'longitude.between' => 'Lokasi kejadian belum ditentukan. Ambil lokasi GPS atau pilih titik pada peta.',
-            'location_recorded_at.required' => 'Waktu pengambilan lokasi GPS wajib disertakan.',
-            'location_recorded_at.before_or_equal' => 'Waktu pengambilan lokasi GPS tidak boleh di masa depan.',
-        ]);
+        return array_merge(
+            parent::messages(),
+            $this->flattenFieldMessages([
+                'description' => [
+                    'required' => 'Catatan observasi wajib diisi.',
+                    'min' => 'Catatan observasi minimal 5 karakter setelah trim.',
+                ],
+                'category' => [
+                    'required' => 'Kategori observasi wajib dipilih.',
+                    'Illuminate\\Validation\\Rules\\Enum' => 'Kategori observasi tidak valid.',
+                ],
+                'location_recorded_at' => [
+                    'required' => 'Waktu pengambilan lokasi GPS wajib disertakan.',
+                    'before_or_equal' => 'Waktu pengambilan lokasi GPS tidak boleh di masa depan.',
+                ],
+            ]),
+            $this->incidentCoordinateMessages(),
+        );
     }
 }

@@ -4,12 +4,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasIncidentsRelation;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 class RiskLevel extends Model
 {
+    use HasIncidentsRelation;
+
     public $timestamps = false;
 
     protected $fillable = [
@@ -18,13 +20,11 @@ class RiskLevel extends Model
         'is_active',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'sort_order' => 'integer',
-            'is_active' => 'boolean',
-        ];
-    }
+    /** @var array<string, string> */
+    protected $casts = [
+        'sort_order' => 'integer',
+        'is_active' => 'boolean',
+    ];
 
     protected static function booted(): void
     {
@@ -40,8 +40,11 @@ class RiskLevel extends Model
         return $query->where('is_active', true);
     }
 
-    public function incidents(): HasMany
+    public function hasOtherActiveLevels(): bool
     {
-        return $this->hasMany(Incident::class);
+        return static::query()
+            ->where('is_active', true)
+            ->where('id', '!=', $this->id)
+            ->exists();
     }
 }

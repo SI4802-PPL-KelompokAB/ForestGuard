@@ -12,25 +12,39 @@
     $initialAccuracy = is_numeric($accuracy) ? (float) $accuracy : null;
 @endphp
 
-<div class="location-picker rounded-xl border border-slate-200 bg-slate-50 p-4" data-location-picker data-default-lat="-6.917464" data-default-lng="107.619123" data-default-accuracy="{{ $initialAccuracy ?? '' }}">
+<div class="location-picker rounded-xl border border-line bg-canvas p-4" data-location-picker data-default-lat="-6.917464" data-default-lng="107.619123" data-default-accuracy="{{ $initialAccuracy ?? '' }}"
+     data-coverage-south="{{ \App\Support\GeoLocationValidator::WEST_JAVA_MIN_LAT }}"
+     data-coverage-north="{{ \App\Support\GeoLocationValidator::WEST_JAVA_MAX_LAT }}"
+     data-coverage-west="{{ \App\Support\GeoLocationValidator::WEST_JAVA_MIN_LNG }}"
+     data-coverage-east="{{ \App\Support\GeoLocationValidator::WEST_JAVA_MAX_LNG }}">
     <div class="flex flex-wrap items-center justify-between gap-3">
         <span class="min-w-0 text-sm font-semibold text-slate-800">{{ $label }} <span class="text-red-500">*</span></span>
-        <button type="button" id="btnGetLocation" data-location-btn-get class="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-forest-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-forest-800">
-            Ambil Lokasi Saat Ini
-        </button>
+        <x-ui.filter-bar role="group" aria-label="Cara memilih lokasi">
+            <x-ui.btn id="btnGetLocation" data-location-btn-get variant="pri" size="sm" title="Gunakan GPS">
+                <x-ui.icon name="crosshair" size="16" /> Ambil Lokasi Saat Ini
+            </x-ui.btn>
+            <x-ui.btn data-location-btn-map size="sm">
+                <x-ui.icon name="map" size="16" /> Pilih di peta
+            </x-ui.btn>
+        </x-ui.filter-bar>
     </div>
 
-    <div class="mt-3 overflow-hidden rounded-xl border border-slate-200 bg-white">
-        <div id="location-map" data-location-map class="w-full" style="height: 18rem; min-height: 18rem;"></div>
+    <div class="fg-location-map mt-3" data-location-map-panel>
+        <div id="location-map" data-location-map class="w-full" aria-label="Peta pemilihan koordinat kejadian" tabindex="0"></div>
+        <span class="fg-location-crosshair" aria-hidden="true"><x-ui.icon name="crosshair" size="22" /></span>
     </div>
+    <x-ui.empty-state title="Peta tidak tersedia offline" icon="wifi-off" data-location-offline class="mt-3" hidden>
+        <p>Gunakan GPS atau isikan koordinat secara manual.</p>
+    </x-ui.empty-state>
+    <p data-location-outside hidden role="status" class="fg-field__error">Titik koordinat berada di luar cakupan Jawa Barat.</p>
 
     <div class="mt-3 grid grid-cols-1 gap-3 {{ $showAccuracy ? 'sm:grid-cols-3' : 'sm:grid-cols-2' }}">
         <div>
-            <label for="latitude" class="mb-1 block text-xs font-medium text-slate-600">Latitude</label>
+            <label for="latitude" class="mb-1 block text-xs font-medium text-slate-600">Lintang</label>
             <input type="number" step="any" name="latitude" id="latitude" data-location-lat value="{{ old('latitude', $initialLatitude) }}" placeholder="-6.7574000" class="w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-forest-600 focus:ring-forest-500" required>
         </div>
         <div>
-            <label for="longitude" class="mb-1 block text-xs font-medium text-slate-600">Longitude</label>
+            <label for="longitude" class="mb-1 block text-xs font-medium text-slate-600">Bujur</label>
             <input type="number" step="any" name="longitude" id="longitude" data-location-lng value="{{ old('longitude', $initialLongitude) }}" placeholder="107.6199200" class="w-full rounded-lg border-slate-300 text-sm shadow-sm focus:border-forest-600 focus:ring-forest-500" required>
         </div>
         @if ($showAccuracy)
@@ -41,5 +55,5 @@
         @endif
     </div>
 
-    <p id="gpsStatus" data-location-status class="mt-2 text-xs text-slate-500">Pilih lokasi dengan pin pada peta atau ambil lokasi perangkat.</p>
+    <p id="gpsStatus" data-location-status role="status" class="mt-2 text-xs text-slate-500">Pilih lokasi dengan pin pada peta atau ambil lokasi perangkat.</p>
 </div>

@@ -47,6 +47,11 @@ class Patrol extends Model
         return $this->belongsTo(User::class, 'ranger_id')->withTrashed();
     }
 
+    public function isOwnedBy(User $ranger): bool
+    {
+        return (int) $this->ranger_id === (int) $ranger->id;
+    }
+
     public function durationSeconds(): ?int
     {
         if ($this->started_at === null) {

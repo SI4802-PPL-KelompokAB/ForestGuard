@@ -75,16 +75,16 @@ class ImageProcessor
         // 3. Lakukan kompresi gambar satu jalur (Intervention v3 + GdDriver)
         $compressed = $this->compressWithIntervention($realPath, $detectedMime);
 
-        return new ProcessedImage(
-            tempPath: $compressed['temp_path'],
-            mimeType: $compressed['mime_type'],
-            fileSize: $compressed['file_size'],
-            latitude: $exifData['latitude'],
-            longitude: $exifData['longitude'],
-            capturedAt: $exifData['captured_at'],
-            width: $compressed['width'],
-            height: $compressed['height'],
-        );
+        return new ProcessedImage([
+            'temp_path' => $compressed['temp_path'],
+            'mime_type' => $compressed['mime_type'],
+            'file_size' => $compressed['file_size'],
+            'latitude' => $exifData['latitude'],
+            'longitude' => $exifData['longitude'],
+            'captured_at' => $exifData['captured_at'],
+            'width' => $compressed['width'],
+            'height' => $compressed['height'],
+        ]);
     }
 
     /**
@@ -102,12 +102,7 @@ class ImageProcessor
             'captured_at' => null,
         ];
 
-        // PNG aman tanpa EXIF
-        if ($mimeType === 'image/png') {
-            return $result;
-        }
-
-        if (! extension_loaded('exif')) {
+        if ($mimeType === 'image/png' || ! extension_loaded('exif')) {
             return $result;
         }
 
@@ -117,51 +112,76 @@ class ImageProcessor
                 return $result;
             }
 
-            // Gabungkan bagian-bagian EXIF yang dibutuhkan menjadi satu array datar
             $exif = array_merge(
                 $sections['IFD0'] ?? [],
                 $sections['EXIF'] ?? [],
                 $sections['GPS'] ?? [],
             );
 
-            // Ekstrak timestamp waktu pengambilan foto dengan zona waktu aplikasi
-            $rawDate = $exif['DateTimeOriginal'] ?? $exif['DateTimeDigitized'] ?? $exif['DateTime'] ?? null;
-            if (is_string($rawDate) && trim($rawDate) !== '') {
-                $appTimezone = (function_exists('app') && app()->bound('config'))
-                    ? config('app.timezone', 'Asia/Jakarta')
-                    : 'Asia/Jakarta';
-                try {
-                    $capturedAt = CarbonImmutable::createFromFormat('Y:m:d H:i:s', trim($rawDate), $appTimezone);
-                    $result['captured_at'] = $capturedAt instanceof CarbonImmutable ? $capturedAt : null;
-                } catch (Throwable) {
-                    try {
-                        $result['captured_at'] = CarbonImmutable::parse(trim($rawDate), $appTimezone);
-                    } catch (Throwable) {
-                        $result['captured_at'] = null;
-                    }
-                }
-            }
-
-            // Ekstrak koordinat GPS
-            if (isset($exif['GPSLatitude'], $exif['GPSLatitudeRef'], $exif['GPSLongitude'], $exif['GPSLongitudeRef'])) {
-                $lat = $this->parseGpsCoordinate($exif['GPSLatitude'], $exif['GPSLatitudeRef']);
-                $lon = $this->parseGpsCoordinate($exif['GPSLongitude'], $exif['GPSLongitudeRef']);
-
-                // Validasi batas geografis dan pastikan bukan 0,0
-                if ($lat !== null && $lon !== null) {
-                    if ($lat >= -90.0 && $lat <= 90.0 && $lon >= -180.0 && $lon <= 180.0) {
-                        if (! ($lat == 0.0 && $lon == 0.0)) {
-                            $result['latitude'] = $lat;
-                            $result['longitude'] = $lon;
-                        }
-                    }
-                }
-            }
+            $result['captured_at'] = $this->extractCapturedAt($exif);
+            [$result['latitude'], $result['longitude']] = $this->extractGpsCoordinates($exif);
         } catch (Throwable) {
             // Abaikan kesalahan parsing jika header EXIF tidak lengkap
         }
 
         return $result;
+    }
+
+    /**
+     * Ekstrak timestamp waktu pengambilan foto dengan zona waktu aplikasi.
+     *
+     * @param  array<string, mixed>  $exif
+     */
+    private function extractCapturedAt(array $exif): ?CarbonImmutable
+    {
+        $rawDate = $exif['DateTimeOriginal'] ?? $exif['DateTimeDigitized'] ?? $exif['DateTime'] ?? null;
+        if (! is_string($rawDate) || trim($rawDate) === '') {
+            return null;
+        }
+
+        $appTimezone = (function_exists('app') && app()->bound('config'))
+            ? config('app.timezone', 'Asia/Jakarta')
+            : 'Asia/Jakarta';
+        $trimmed = trim($rawDate);
+
+        try {
+            $capturedAt = CarbonImmutable::createFromFormat('Y:m:d H:i:s', $trimmed, $appTimezone);
+
+            return $capturedAt instanceof CarbonImmutable ? $capturedAt : null;
+        } catch (Throwable) {
+            try {
+                return CarbonImmutable::parse($trimmed, $appTimezone);
+            } catch (Throwable) {
+                return null;
+            }
+        }
+    }
+
+    /**
+     * Ekstrak dan validasi koordinat GPS dari metadata EXIF.
+     *
+     * @param  array<string, mixed>  $exif
+     * @return array{0: ?float, 1: ?float}
+     */
+    private function extractGpsCoordinates(array $exif): array
+    {
+        if (! isset($exif['GPSLatitude'], $exif['GPSLatitudeRef'], $exif['GPSLongitude'], $exif['GPSLongitudeRef'])) {
+            return [null, null];
+        }
+
+        $lat = $this->parseGpsCoordinate($exif['GPSLatitude'], $exif['GPSLatitudeRef']);
+        $lon = $this->parseGpsCoordinate($exif['GPSLongitude'], $exif['GPSLongitudeRef']);
+
+        if ($lat === null || $lon === null) {
+            return [null, null];
+        }
+
+        $withinBounds = $lat >= -90.0 && $lat <= 90.0 && $lon >= -180.0 && $lon <= 180.0;
+        if (! $withinBounds || ($lat == 0.0 && $lon == 0.0)) {
+            return [null, null];
+        }
+
+        return [$lat, $lon];
     }
 
     /**

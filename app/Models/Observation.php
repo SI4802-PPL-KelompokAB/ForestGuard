@@ -39,6 +39,20 @@ class Observation extends Model
         return $this->belongsTo(Patrol::class);
     }
 
+    public function isOwnedBy(User $ranger): bool
+    {
+        return $this->patrol?->isOwnedBy($ranger) ?? false;
+    }
+
+    /** @return array{0: ?float, 1: ?float} */
+    public function coordinates(): array
+    {
+        return [
+            $this->latitude !== null ? (float) $this->latitude : null,
+            $this->longitude !== null ? (float) $this->longitude : null,
+        ];
+    }
+
     public function evidences(): HasMany
     {
         return $this->hasMany(Evidence::class);

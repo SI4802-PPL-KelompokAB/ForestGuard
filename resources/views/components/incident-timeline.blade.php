@@ -27,19 +27,17 @@
                                 {{ substr($statusName, 0, 1) }}
                             </span>
                         </div>
-                        <div class="flex min-w-0 flex-1 justify-between space-x-4 pt-1.5">
-                            <div>
+                        <div class="min-w-0 flex-1 pt-1">
+                            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                                 <p class="text-sm font-semibold text-slate-800">
                                     {{ $statusName }}
                                     <span class="text-xs font-normal text-slate-500">oleh {{ $history->changedBy?->name ?? 'Sistem' }}</span>
                                 </p>
-                                @if ($history->note)
-                                    <p class="mt-1 text-sm text-slate-600 bg-slate-50 p-2 rounded border border-slate-100">{{ $history->note }}</p>
-                                @endif
+                                <span class="font-mono text-xs text-muted">{{ $history->changed_at?->format('d M Y, H:i') }} WIB</span>
                             </div>
-                            <div class="whitespace-nowrap text-right text-xs text-slate-400">
-                                {{ $history->changed_at?->format('d M Y, H:i') }} WIB
-                            </div>
+                            @if ($history->note)
+                                <p class="mt-2 rounded-lg border border-line bg-canvas p-2 text-sm text-muted">{{ $history->note }}</p>
+                            @endif
                         </div>
                     </div>
                 </div>

@@ -2,30 +2,20 @@
 
 @section('title', 'Dasbor')
 
-@push('head')
-    {{-- Leaflet CSS --}}
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-@endpush
-
 @section('content')
 <div class="space-y-6">
 
-    {{-- Header --}}
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-            <h1 class="text-xl font-bold text-slate-900">Dasbor Pemantauan</h1>
-            <p class="text-sm text-slate-500 mt-0.5">Ringkasan insiden hutan per periode</p>
-        </div>
-
+    <x-ui.page-header title="Dasbor Pemantauan" :subtitle="'Halo, '.auth()->user()->name.'. Pantau laporan dan tentukan prioritas penanganan.'">
+        <x-slot:actions>
         {{-- Filter Periode --}}
-        <form method="GET" action="{{ route('admin.dashboard') }}" class="flex flex-wrap items-center gap-2" id="filter-form">
+        <form method="GET" action="{{ route('admin.dashboard') }}" class="fg-filter fg-dashboard-filters" id="filter-form" aria-label="Filter periode dasbor">
             @if ($clustersAda)
                 <a href="{{ route('admin.incident-clusters.index') }}"
-                   class="rounded-lg border border-forest-200 px-3 py-1.5 text-sm font-semibold text-forest-800 hover:bg-forest-50">
+                   class="fg-btn fg-btn--inverse">
                     Lihat cluster insiden
                 </a>
             @endif
-            <select name="year" id="year"
+            <select name="year" id="year" aria-label="Tahun"
                 onchange="document.getElementById('filter-form').submit()"
                 class="rounded-lg border-slate-300 text-sm text-slate-700 py-1.5 px-3 focus:ring-forest-500 focus:border-forest-500">
                 @foreach ($tahunTersedia as $t)
@@ -33,7 +23,7 @@
                 @endforeach
             </select>
 
-            <select name="month" id="month"
+            <select name="month" id="month" aria-label="Bulan"
                 onchange="document.getElementById('filter-form').submit()"
                 class="rounded-lg border-slate-300 text-sm text-slate-700 py-1.5 px-3 focus:ring-forest-500 focus:border-forest-500">
                 @foreach (range(1, 12) as $m)
@@ -44,10 +34,10 @@
             </select>
 
             @if ($clustersAda && $clusters->isNotEmpty())
-                <select name="cluster_id" id="cluster_id"
+                <select name="cluster_id" id="cluster_id" aria-label="Cluster insiden"
                     onchange="document.getElementById('filter-form').submit()"
                     class="rounded-lg border-slate-300 text-sm text-slate-700 py-1.5 px-3 focus:ring-forest-500 focus:border-forest-500">
-                    <option value="">— Semua Cluster —</option>
+                    <option value="">Pilih cluster</option>
                     @foreach ($clusters as $cl)
                         <option value="{{ $cl->id }}" @selected($cl->id === $clusterId)>
                             Cluster {{ $cl->id }} ({{ $cl->report_count }} laporan)
@@ -56,9 +46,133 @@
                 </select>
             @endif
         </form>
+        </x-slot:actions>
+    </x-ui.page-header>
+
+    <section data-dashboard-kpi-summary class="fg-dashboard-kpis" aria-label="Ringkasan eksekutif">
+        <x-ui.kpi data-kpi="kasus-aktif" label="Kasus aktif" :value="$kasusAktif" hot />
+        <x-ui.kpi data-kpi="patroli-selesai" label="Patroli selesai" :value="$patroliSelesai" />
+        <x-ui.kpi data-kpi="insiden-tercatat" label="Insiden tercatat" :value="$insidenTercatat" />
+        <x-ui.kpi data-kpi="kasus-selesai" label="Kasus selesai" :value="$kasusSelesai" />
+        <x-ui.kpi data-kpi="menunggu-verifikasi" label="Menunggu verifikasi" :value="$menungguVerifikasi" />
+        @if ($clustersAda)
+            <x-ui.kpi label="Cluster aktif" :value="$clusters->count()" />
+        @endif
+    </section>
+
+    <div class="fg-dashboard-map-row">
+        <x-ui.map-card label="Peta Sebaran Insiden">
+            <div id="dashboard-map" class="fg-dashboard-map" aria-label="Lokasi insiden hutan Jawa Barat"></div>
+            <details class="mt-3">
+                <summary>Daftar insiden pada peta</summary>
+                <ul class="mt-2 space-y-1">
+                    @forelse ($poinPetaJson as $point)
+                        <li><span class="font-mono">{{ $point['code'] }}</span> · {{ $point['type'] }} · {{ $point['lat'] }}, {{ $point['lng'] }}</li>
+                    @empty
+                        <li>Belum ada titik insiden untuk periode ini.</li>
+                    @endforelse
+                </ul>
+            </details>
+        </x-ui.map-card>
+        <x-card data-action-needed>
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-bold text-slate-800">Perlu tindakan</h2>
+                <span class="text-xs text-slate-500">Menunggu verifikasi</span>
+            </div>
+            @if ($perluTindakan->isEmpty())
+                <p class="text-sm text-slate-500 text-center py-6">Semua laporan telah ditangani</p>
+            @else
+                <ul class="divide-y divide-slate-100">
+                    @foreach ($perluTindakan as $incident)
+                        <li class="py-2.5">
+                            <a href="{{ route('admin.incidents.show', $incident) }}"
+                               class="flex items-center justify-between gap-3 rounded-md px-2 py-1 -mx-2 hover:bg-slate-50 transition">
+                                <div class="min-w-0">
+                                    <p class="text-sm font-semibold text-forest-700 truncate">
+                                        {{ $incident->code }} — {{ $incident->incidentType?->name ?? 'Insiden' }}
+                                    </p>
+                                    <p class="text-xs text-slate-500 truncate">
+                                        {{ $incident->forestArea?->name ?? 'Kawasan Hutan' }}
+                                        • {{ $incident->created_at?->format('d M Y H:i') ?? '-' }}
+                                    </p>
+                                </div>
+                                <span class="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                                    {{ $incident->caseStatus?->name ?? 'Reported' }}
+                                </span>
+                            </a>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </x-card>
     </div>
 
-    {{-- Widget Metrik --}}
+    {{-- Grafik Ringkasan (PBI-23) --}}
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <x-card>
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-bold text-slate-800">Insiden per kategori</h2>
+                <span class="text-xs text-slate-500">Total keseluruhan</span>
+            </div>
+            @if ($kategoriKeseluruhan->isEmpty())
+                <p class="text-sm text-slate-500 text-center py-10">Belum ada data insiden per kategori.</p>
+            @else
+                <div class="fg-chart">
+                    <canvas id="insiden-kategori-chart" aria-label="Grafik insiden per kategori" role="img" class="w-full" height="220"></canvas>
+                </div>
+            @endif
+        </x-card>
+
+        <x-card>
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-bold text-slate-800">Laporan masuk 7 hari</h2>
+                <span class="text-xs text-slate-500">Tren harian terakhir</span>
+            </div>
+            <div class="fg-chart">
+                <canvas id="laporan-7hari-chart" aria-label="Grafik tren laporan tujuh hari" role="img" class="w-full" height="220"></canvas>
+            </div>
+        </x-card>
+    </div>
+
+    {{-- Prioritas & Antrean Tindakan (PBI-23) --}}
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <x-card data-high-risk-areas>
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-bold text-slate-800">Area berisiko tinggi</h2>
+                <span class="text-xs text-slate-500">Berdasarkan insiden aktif</span>
+            </div>
+            @if ($prioritasPatroliArea)
+                <div class="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
+                    Prioritas patroli berikutnya: {{ $prioritasPatroliArea }}
+                </div>
+            @endif
+            @if ($areaBerisikoTinggi->isEmpty())
+                <p class="text-sm text-slate-500 text-center py-6">Tidak ada kawasan dengan insiden aktif berisiko saat ini.</p>
+            @else
+                <ul class="divide-y divide-slate-100">
+                    @foreach ($areaBerisikoTinggi as $index => $area)
+                        <li class="py-2.5 flex items-center justify-between gap-3 text-sm" data-risk-rank="{{ $index + 1 }}">
+                            <div class="min-w-0">
+                                <p class="font-semibold text-slate-800 truncate">
+                                    {{ $index + 1 }}. {{ $area['name'] }}
+                                </p>
+                                <p class="text-xs text-slate-500">
+                                    {{ $area['active_count'] }} kasus aktif
+                                </p>
+                            </div>
+                            <span class="shrink-0 rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-700">
+                                Skor {{ $area['risk_score'] }}
+                            </span>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </x-card>
+
+
+    </div>
+
+    {{-- Widget Metrik Periode (PBI-29) --}}
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <x-card class="text-center">
             <p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total Insiden</p>
@@ -78,15 +192,7 @@
         </x-card>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-        {{-- Peta Sebaran Insiden --}}
-        <div class="lg:col-span-2">
-            <x-card>
-                <h2 class="text-sm font-bold text-slate-800 mb-3">Peta Sebaran Insiden</h2>
-                <div id="dashboard-map" class="rounded-lg border border-slate-200 bg-slate-100" style="height: 400px;"></div>
-            </x-card>
-        </div>
+    <div class="grid grid-cols-1 gap-6">
 
         {{-- Distribusi per Jenis Insiden --}}
         <div>
@@ -97,17 +203,15 @@
                 @else
                     <ul class="space-y-2">
                         @foreach ($perJenis as $item)
-                            <li class="flex items-center justify-between gap-3 text-sm">
-                                <span class="truncate text-slate-700">{{ $item->label }}</span>
-                                <span class="shrink-0 font-bold text-slate-900 bg-slate-100 rounded px-2 py-0.5 text-xs">
-                                    {{ $item->total }}
-                                </span>
-                            </li>
-                            <div class="h-1.5 w-full rounded-full bg-slate-100">
-                                <div class="h-1.5 rounded-full bg-forest-600"
-                                    style="width: {{ $totalInsiden > 0 ? round(($item->total / $totalInsiden) * 100) : 0 }}%">
+                            <li>
+                                <div class="mb-1 flex items-center justify-between gap-3 text-sm">
+                                    <span class="text-slate-700">{{ $item->label }}</span>
+                                    <span class="shrink-0 rounded bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-900">{{ $item->total }}</span>
                                 </div>
-                            </div>
+                                <div class="h-1.5 w-full rounded-full bg-slate-100" aria-hidden="true">
+                                    <div class="h-1.5 rounded-full bg-forest-600" style="width: {{ $totalInsiden > 0 ? round(($item->total / $totalInsiden) * 100) : 0 }}%"></div>
+                                </div>
+                            </li>
                         @endforeach
                     </ul>
                 @endif
@@ -147,7 +251,7 @@
     </div>
 </div>
 
-{{-- Data untuk Leaflet --}}
+{{-- Data untuk Leaflet & Grafik --}}
 @once
 <script>
     window.dashboardMapData = {
@@ -162,55 +266,14 @@
         cluster: null,
         @endif
     };
+    window.dashboardChartsData = {
+        categories: @json($kategoriKeseluruhan),
+        last7Days: @json($laporan7Hari),
+    };
 </script>
 @endonce
 @endsection
 
-@push('scripts')
-    {{-- Leaflet JS --}}
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script>
-        (function () {
-            const mapEl = document.getElementById('dashboard-map');
-            if (!mapEl) { return; }
-
-            const map = L.map('dashboard-map').setView([-7.0, 107.6], 8);
-
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '© OpenStreetMap contributors',
-                maxZoom: 18,
-            }).addTo(map);
-
-            const data = window.dashboardMapData || {};
-            const points = data.points || [];
-
-            points.forEach(function (p) {
-                L.circleMarker([p.lat, p.lng], {
-                    radius: 6,
-                    color: '#15803d',
-                    fillColor: '#22c55e',
-                    fillOpacity: 0.7,
-                    weight: 1.5,
-                })
-                .bindPopup('<strong>' + p.code + '</strong><br>' + p.type)
-                .addTo(map);
-            });
-
-            // Tampilkan lingkaran cluster jika ada
-            if (data.cluster) {
-                L.circle([data.cluster.lat, data.cluster.lng], {
-                    radius: data.cluster.radius_km * 1000,
-                    color: '#1d4ed8',
-                    fillColor: '#3b82f6',
-                    fillOpacity: 0.15,
-                    weight: 2,
-                }).addTo(map);
-
-                map.setView([data.cluster.lat, data.cluster.lng], 11);
-            } else if (points.length > 0) {
-                const latlngs = points.map(function (p) { return [p.lat, p.lng]; });
-                map.fitBounds(latlngs, { padding: [30, 30] });
-            }
-        })();
-    </script>
+@push('head')
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 @endpush

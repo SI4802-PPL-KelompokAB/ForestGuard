@@ -11,19 +11,8 @@
 @endphp
 
 <div class="space-y-2">
-    <div class="grid grid-cols-7 gap-1">
-        @foreach ($statuses as $index => $statusName)
-            @php
-                if ($isRejected) {
-                    $barColor = $index <= 1 ? 'bg-red-500' : 'bg-slate-200';
-                } else {
-                    $barColor = $index <= $currentIndex ? 'bg-forest-600' : 'bg-slate-200';
-                }
-            @endphp
-            <div class="h-2 rounded-full {{ $barColor }} transition-all"></div>
-        @endforeach
-    </div>
-    <div class="flex items-center justify-between text-xs text-slate-500">
+    <x-ui.stepper :status="$currentStatus" />
+    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
         <span class="font-semibold text-slate-800">Status: {{ $currentStatus }}</span>
         <span>
             @if ($isRejected)

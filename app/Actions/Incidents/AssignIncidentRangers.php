@@ -27,60 +27,117 @@ class AssignIncidentRangers
      */
     public function handle(User $actor, Incident $incident, array $rangerIds, ?string $note = null): Incident
     {
-        abort_unless($actor->isAdmin() && $actor->isUsable(), 403, 'Hanya Administrator aktif yang dapat menugaskan Ranger.');
+        $this->authorizeActor($actor);
+        $normalizedIds = $this->normalizeAndValidateRangerIds($rangerIds);
 
+        return DB::transaction(function () use ($actor, $incident, $normalizedIds, $note): Incident {
+            return $this->executeAssignment($actor, $incident, $normalizedIds, $note);
+        });
+    }
+
+    private function authorizeActor(User $actor): void
+    {
+        abort_unless($actor->isAdmin() && $actor->isUsable(), 403, 'Hanya Administrator aktif yang dapat menugaskan Ranger.');
+    }
+
+    /**
+     * @param  array<int, int|string>  $rangerIds
+     * @return array<int, int>
+     */
+    private function normalizeAndValidateRangerIds(array $rangerIds): array
+    {
         $normalizedIds = array_values(array_unique(array_map('intval', $rangerIds)));
+
         if ($normalizedIds === []) {
             throw ValidationException::withMessages([
                 'ranger_ids' => ['Minimal satu Ranger harus dipilih.'],
             ]);
         }
 
-        return DB::transaction(function () use ($actor, $incident, $normalizedIds, $note): Incident {
-            $lockedIncident = Incident::with(['caseStatus'])->whereKey($incident->id)->lockForUpdate()->firstOrFail();
+        return $normalizedIds;
+    }
 
-            if ($lockedIncident->caseStatus?->name !== 'Verified') {
-                throw new InvalidStatusTransitionException('Penugasan Ranger hanya dapat dilakukan pada kasus berstatus Verified.');
-            }
+    /**
+     * @param  array<int, int>  $normalizedIds
+     */
+    private function executeAssignment(User $actor, Incident $incident, array $normalizedIds, ?string $note): Incident
+    {
+        $lockedIncident = Incident::with(['caseStatus'])->whereKey($incident->id)->lockForUpdate()->firstOrFail();
 
-            $validRangerIds = User::query()
-                ->whereIn('id', $normalizedIds)
-                ->where('is_active', true)
-                ->whereHas('role', fn ($query) => $query->where('name', Role::RANGER))
-                ->pluck('id')
-                ->all();
+        $this->validateIncidentStatus($lockedIncident);
+        $validRangerIds = $this->validateAndFetchActiveRangers($normalizedIds);
 
-            if (count($validRangerIds) !== count($normalizedIds)) {
-                throw ValidationException::withMessages([
-                    'ranger_ids' => ['Terdapat petugas yang dipilih tidak valid atau sudah tidak aktif.'],
-                ]);
-            }
+        $this->createAssignments($lockedIncident, $validRangerIds, $actor);
+        $this->transitionToAssignedStatus($actor, $lockedIncident, $note);
+        $this->notificationDispatcher->incidentAssigned($lockedIncident);
 
-            $assignedAt = now();
-            foreach ($validRangerIds as $rangerId) {
-                IncidentAssignment::firstOrCreate(
-                    [
-                        'incident_id' => $lockedIncident->id,
-                        'ranger_id' => $rangerId,
-                    ],
-                    [
-                        'assigned_by' => $actor->id,
-                        'assigned_at' => $assignedAt,
-                    ]
-                );
-            }
+        return $this->refreshIncident($lockedIncident);
+    }
 
-            $this->transitionIncidentStatus->handle($actor, $lockedIncident, 'Assigned', [
-                'note' => $note !== null && trim($note) !== '' ? trim($note) : null,
+    private function validateIncidentStatus(Incident $lockedIncident): void
+    {
+        if ($lockedIncident->caseStatus?->name !== 'Verified') {
+            throw new InvalidStatusTransitionException('Penugasan Ranger hanya dapat dilakukan pada kasus berstatus Verified.');
+        }
+    }
+
+    /**
+     * @param  array<int, int>  $normalizedIds
+     * @return array<int, int>
+     */
+    private function validateAndFetchActiveRangers(array $normalizedIds): array
+    {
+        $validRangerIds = User::query()
+            ->whereIn('id', $normalizedIds)
+            ->where('is_active', true)
+            ->whereHas('role', fn ($query) => $query->where('name', Role::RANGER))
+            ->pluck('id')
+            ->all();
+
+        if (count($validRangerIds) !== count($normalizedIds)) {
+            throw ValidationException::withMessages([
+                'ranger_ids' => ['Terdapat petugas yang dipilih tidak valid atau sudah tidak aktif.'],
             ]);
-            $this->notificationDispatcher->incidentAssigned($lockedIncident);
+        }
 
-            return $lockedIncident->fresh([
-                'caseStatus',
-                'assignments.ranger',
-                'assignments.assignedBy',
-                'statusHistories',
-            ]);
-        });
+        return $validRangerIds;
+    }
+
+    /**
+     * @param  array<int, int>  $validRangerIds
+     */
+    private function createAssignments(Incident $lockedIncident, array $validRangerIds, User $actor): void
+    {
+        $assignedAt = now();
+
+        foreach ($validRangerIds as $rangerId) {
+            IncidentAssignment::firstOrCreate(
+                [
+                    'incident_id' => $lockedIncident->id,
+                    'ranger_id' => $rangerId,
+                ],
+                [
+                    'assigned_by' => $actor->id,
+                    'assigned_at' => $assignedAt,
+                ]
+            );
+        }
+    }
+
+    private function transitionToAssignedStatus(User $actor, Incident $lockedIncident, ?string $note): void
+    {
+        $this->transitionIncidentStatus->handle($actor, $lockedIncident, 'Assigned', [
+            'note' => $note !== null && trim($note) !== '' ? trim($note) : null,
+        ]);
+    }
+
+    private function refreshIncident(Incident $lockedIncident): Incident
+    {
+        return $lockedIncident->fresh([
+            'caseStatus',
+            'assignments.ranger',
+            'assignments.assignedBy',
+            'statusHistories',
+        ]);
     }
 }

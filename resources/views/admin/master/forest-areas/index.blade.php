@@ -4,7 +4,8 @@
 @section('title', 'Data Master - Kawasan Hutan')
 
 @section('content')
-    <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div class="fg-hero mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <x-ui.contour />
         <div>
             <h1 class="text-xl font-semibold text-forest-900">Manajemen Data Master</h1>
             <p class="mt-1 text-sm text-slate-600">Kelola kamus data kawasan konservasi dan wilayah hutan.</p>
@@ -40,7 +41,7 @@
     </x-card>
 
     <x-card class="overflow-hidden p-0">
-        <div class="overflow-x-auto">
+        <x-ui.table label="Daftar kawasan hutan" class="fg-responsive-table">
             <table class="min-w-full text-left text-sm">
                 <thead class="bg-slate-50 text-slate-600">
                     <tr>
@@ -55,23 +56,23 @@
                 <tbody>
                     @forelse ($forestAreas as $area)
                         <tr class="border-t border-slate-100">
-                            <td class="px-4 py-3">
+                            <td data-label="Nama Kawasan" class="px-4 py-3">
                                 <p class="font-medium text-slate-800">{{ $area->name }}</p>
                                 @if ($area->description)
                                     <p class="text-xs text-slate-500 line-clamp-1">{{ $area->description }}</p>
                                 @endif
                             </td>
-                            <td class="px-4 py-3 text-slate-700">{{ number_format($area->area_ha, 2, ',', '.') }} ha</td>
-                            <td class="px-4 py-3 text-slate-600">{{ $area->center_lat }}, {{ $area->center_lng }}</td>
-                            <td class="px-4 py-3 text-slate-700">{{ $area->checkpoints_count }} titik</td>
-                            <td class="px-4 py-3">
+                            <td data-label="Luas (Ha)" class="px-4 py-3 text-slate-700">{{ number_format($area->area_ha, 2, ',', '.') }} ha</td>
+                            <td data-label="Titik Pusat (Lat, Lng)" class="px-4 py-3 text-slate-600">{{ $area->center_lat }}, {{ $area->center_lng }}</td>
+                            <td data-label="Jumlah Checkpoint" class="px-4 py-3 text-slate-700">{{ $area->checkpoints_count }} titik</td>
+                            <td data-label="Status" class="px-4 py-3">
                                 @if ($area->trashed())
                                     <span class="rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">Terhapus</span>
                                 @else
                                     <span class="rounded bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Aktif</span>
                                 @endif
                             </td>
-                            <td class="px-4 py-3">
+                            <td data-label="Aksi" class="px-4 py-3">
                                 <div class="flex flex-wrap gap-2">
                                     @if ($area->trashed())
                                         <form method="POST" action="{{ route('admin.master.forest-areas.restore', $area) }}"
@@ -98,7 +99,7 @@
                     @endforelse
                 </tbody>
             </table>
-        </div>
+        </x-ui.table>
         @if ($forestAreas->hasPages())
             <div class="border-t border-slate-100 px-4 py-3">
                 {{ $forestAreas->links() }}

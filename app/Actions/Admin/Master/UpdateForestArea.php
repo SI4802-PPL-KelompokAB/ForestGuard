@@ -13,21 +13,7 @@ class UpdateForestArea
     public function handle(UpdateForestAreaRequest $request, ForestArea $forestArea): ForestArea
     {
         return DB::transaction(function () use ($request, $forestArea): ForestArea {
-            $data = $request->safe()->only([
-                'name',
-                'description',
-                'area_ha',
-                'center_lat',
-                'center_lng',
-            ]);
-
-            if ($request->filled('boundary')) {
-                $data['boundary'] = json_decode($request->input('boundary'), true);
-            } else {
-                $data['boundary'] = null;
-            }
-
-            $forestArea->update($data);
+            $forestArea->update($request->forestAreaPayload(defaultNullBoundary: true));
 
             return $forestArea;
         });

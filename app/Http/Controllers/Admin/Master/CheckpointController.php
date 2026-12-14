@@ -25,19 +25,7 @@ class CheckpointController extends Controller
         $kawasanId = $request->integer('kawasan');
         $q = $request->string('q')->trim()->toString();
 
-        $checkpoints = Checkpoint::query()
-            ->when($status === 'terhapus', fn ($query) => $query->onlyTrashed())
-            ->when($status !== 'terhapus', function ($query): void {
-                $query->withoutTrashed()->whereHas('forestArea');
-            })
-            ->when($kawasanId > 0, fn ($query) => $query->where('forest_area_id', $kawasanId))
-            ->when($q !== '', function ($query) use ($q): void {
-                $like = '%'.addcslashes($q, '%_\\').'%';
-                $query->where(function ($query) use ($like): void {
-                    $query->where('name', 'like', $like)
-                        ->orWhere('code', 'like', $like);
-                });
-            })
+        $checkpoints = $this->buildCheckpointQuery($status, $kawasanId, $q)
             ->with('forestArea')
             ->orderBy('code')
             ->paginate(15)
@@ -52,6 +40,44 @@ class CheckpointController extends Controller
             'kawasanId' => $kawasanId,
             'q' => $q,
         ]);
+    }
+
+    private function buildCheckpointQuery(string $status, int $kawasanId, string $q): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = Checkpoint::query();
+
+        $this->applyStatusFilter($query, $status);
+        $this->applyForestAreaFilter($query, $kawasanId);
+        $this->applySearchFilter($query, $q);
+
+        return $query;
+    }
+
+    private function applyStatusFilter(\Illuminate\Database\Eloquent\Builder $query, string $status): void
+    {
+        if ($status === 'terhapus') {
+            $query->onlyTrashed();
+        } else {
+            $query->withoutTrashed()->whereHas('forestArea');
+        }
+    }
+
+    private function applyForestAreaFilter(\Illuminate\Database\Eloquent\Builder $query, int $kawasanId): void
+    {
+        if ($kawasanId > 0) {
+            $query->where('forest_area_id', $kawasanId);
+        }
+    }
+
+    private function applySearchFilter(\Illuminate\Database\Eloquent\Builder $query, string $q): void
+    {
+        if ($q !== '') {
+            $like = '%'.addcslashes($q, '%_\\').'%';
+            $query->where(function ($query) use ($like): void {
+                $query->where('name', 'like', $like)
+                    ->orWhere('code', 'like', $like);
+            });
+        }
     }
 
     public function create(): View
@@ -72,11 +98,7 @@ class CheckpointController extends Controller
 
     public function edit(Checkpoint $checkpoint): View
     {
-        $forestAreas = ForestArea::withTrashed()
-            ->where(function ($query) use ($checkpoint): void {
-                $query->whereNull('deleted_at')
-                    ->orWhere('id', $checkpoint->forest_area_id);
-            })
+        $forestAreas = $this->buildForestAreaQueryForEdit($checkpoint)
             ->orderBy('name')
             ->get();
 
@@ -84,6 +106,15 @@ class CheckpointController extends Controller
             'checkpoint' => $checkpoint,
             'forestAreas' => $forestAreas,
         ]);
+    }
+
+    private function buildForestAreaQueryForEdit(Checkpoint $checkpoint): \Illuminate\Database\Eloquent\Builder
+    {
+        return ForestArea::withTrashed()
+            ->where(function ($query) use ($checkpoint): void {
+                $query->whereNull('deleted_at')
+                    ->orWhere('id', $checkpoint->forest_area_id);
+            });
     }
 
     public function update(UpdateCheckpointRequest $request, Checkpoint $checkpoint, UpdateCheckpoint $updateCheckpoint): RedirectResponse

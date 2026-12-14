@@ -1,0 +1,23 @@
+@layer base {
+    body { min-height: 100dvh; background: var(--bg); color: var(--ink); font: 400 14px/1.5 var(--f-b); }
+    [hidden]:not([hidden='until-found']) { display: none !important; }
+    h1, h2 { font-family: var(--f-d); font-weight: 600; line-height: 1.08; text-wrap: balance; }
+    h1 { font-size: clamp(28px, 3vw, 34px); }
+    h2 { font-size: clamp(21px, 2vw, 26px); }
+    img, svg, canvas { max-width: 100%; }
+    :where(button, input, select, textarea, summary) { min-width: 0; }
+    button, summary { cursor: pointer; }
+    ::placeholder { color: var(--ink2); opacity: 1; }
+    :where(th, td, p, dd, dt, h1, h2, h3) { overflow-wrap: anywhere; }
+    input:where(:not([type='hidden'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'])),
+    select, textarea { min-height: 42px; max-width: 100%; }
+    input:is([type='checkbox'], [type='radio']) { accent-color: var(--pine); }
+}
+
+:is(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

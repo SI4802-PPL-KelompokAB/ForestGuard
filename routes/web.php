@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\GisMapController as AdminGisMapController;
 use App\Http\Controllers\Admin\IncidentClusterController;
 use App\Http\Controllers\Admin\IncidentController as AdminIncidentController;
 use App\Http\Controllers\Admin\Master\CaseStatusController;
@@ -19,22 +20,31 @@ use App\Http\Controllers\Citizen\IncidentController as CitizenIncidentController
 use App\Http\Controllers\EvidenceController;
 use App\Http\Controllers\EvidenceTestController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\Ranger\GisMapController as RangerGisMapController;
 use App\Http\Controllers\Ranger\HomeController as RangerHomeController;
 use App\Http\Controllers\Ranger\IncidentController as RangerIncidentController;
 use App\Http\Controllers\Ranger\OfflineBootstrapController;
 use App\Http\Controllers\Ranger\PatrolController as RangerPatrolController;
 use App\Http\Controllers\Ranger\PatrolFieldRecordController;
+use App\Http\Controllers\Ranger\SyncController as RangerSyncController;
 use App\Http\Controllers\SyncRecordController;
 use App\Support\RoleHome;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\View;
 
-Route::get('/', function (RoleHome $roleHome) {
+Route::get('/', function (RoleHome $roleHome, Request $request): RedirectResponse|View {
+    if (app()->isLocal() && $request->boolean('styleguide')) {
+        return view('styleguide');
+    }
+
     if (auth()->check()) {
         return redirect($roleHome->url(auth()->user()));
     }
 
-    return redirect()->route('login');
-});
+    return view('landing');
+})->name('landing');
 
 Route::view('/offline', 'offline')->name('offline');
 
@@ -80,6 +90,9 @@ Route::middleware(['auth', 'active', 'role:citizen'])->prefix('citizen')->name('
 Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ranger.')->group(function () {
     Route::get('/', RangerHomeController::class)->name('home');
     Route::get('/offline/bootstrap', OfflineBootstrapController::class)->name('offline.bootstrap');
+    Route::post('/sync', [RangerSyncController::class, 'store'])
+        ->middleware('throttle:60,1')
+        ->name('sync.store');
     Route::get('/patroli', [RangerPatrolController::class, 'index'])->name('patrols.index');
     Route::get('/patroli/{patrol}', [RangerPatrolController::class, 'show'])->name('patrols.show');
     Route::post('/patroli/{patrol}/mulai', [RangerPatrolController::class, 'start'])->name('patrols.start');
@@ -93,6 +106,8 @@ Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ra
     Route::get('/laporan/{incident}', [RangerIncidentController::class, 'show'])->name('incidents.show');
     Route::get('/kasus', [RangerIncidentController::class, 'index'])->name('cases.index');
     Route::get('/kasus/{incident}', [RangerIncidentController::class, 'show'])->name('cases.show');
+    Route::get('/peta', [RangerGisMapController::class, 'index'])->name('gis.index');
+    Route::get('/peta/data', [RangerGisMapController::class, 'data'])->name('gis.data');
     Route::post('/kasus/{incident}/mulai-verifikasi', [RangerIncidentController::class, 'startVerification'])->name('cases.start-verification');
     Route::post('/kasus/{incident}/pembaruan', [RangerIncidentController::class, 'submitInvestigation'])->name('cases.investigation-update');
     Route::post('/kasus/{incident}/status', [RangerIncidentController::class, 'updateStatus'])->name('cases.update-status');
@@ -101,6 +116,8 @@ Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ra
 Route::middleware(['auth', 'active', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
     // PBI-03: Route manajemen pengguna Admin.
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
+    Route::get('/peta-gis', [AdminGisMapController::class, 'index'])->name('gis.index');
+    Route::get('/peta-gis/data', [AdminGisMapController::class, 'data'])->name('gis.data');
     Route::get('/kasus', [AdminIncidentController::class, 'index'])->name('incidents.index');
     Route::get('/kasus/{incident}', [AdminIncidentController::class, 'show'])->name('incidents.show');
     Route::post('/kasus/{incident}/status', [AdminIncidentController::class, 'updateStatus'])->name('incidents.update-status');

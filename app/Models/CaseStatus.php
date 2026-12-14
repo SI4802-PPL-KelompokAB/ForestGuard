@@ -4,11 +4,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasIncidentsRelation;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CaseStatus extends Model
 {
+    use HasIncidentsRelation;
+
     public $timestamps = false;
 
     protected $fillable = [
@@ -17,16 +19,9 @@ class CaseStatus extends Model
         'is_terminal',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'is_terminal' => 'boolean',
-            'sequence' => 'integer',
-        ];
-    }
-
-    public function incidents(): HasMany
-    {
-        return $this->hasMany(Incident::class);
-    }
+    /** @var array<string, string> */
+    protected $casts = [
+        'is_terminal' => 'boolean',
+        'sequence' => 'integer',
+    ];
 }

@@ -26,20 +26,7 @@ class UserController extends Controller
         $status = $request->string('status')->toString();
         $q = $request->string('q')->trim()->toString();
 
-        $users = User::query()
-            ->when(in_array($peran, [Role::ADMIN, Role::RANGER, Role::CITIZEN], true), function ($query) use ($peran): void {
-                $query->whereHas('role', fn ($roleQuery) => $roleQuery->where('name', $peran));
-            })
-            ->when($status === 'terhapus', fn ($query) => $query->onlyTrashed())
-            ->when($status === 'aktif', fn ($query) => $query->where('is_active', true))
-            ->when($status === 'nonaktif', fn ($query) => $query->where('is_active', false))
-            ->when($q !== '', function ($query) use ($q): void {
-                $like = '%'.addcslashes($q, '%_\\').'%';
-                $query->where(function ($query) use ($like): void {
-                    $query->where('name', 'like', $like)
-                        ->orWhere('email', 'like', $like);
-                });
-            })
+        $users = $this->buildUserQuery($peran, $status, $q)
             ->orderBy('name')
             ->orderBy('id')
             ->paginate(15)
@@ -51,6 +38,45 @@ class UserController extends Controller
             'status' => $status,
             'q' => $q,
         ]);
+    }
+
+    private function buildUserQuery(string $peran, string $status, string $q): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = User::query();
+
+        $this->applyRoleFilter($query, $peran);
+        $this->applyStatusFilter($query, $status);
+        $this->applySearchFilter($query, $q);
+
+        return $query;
+    }
+
+    private function applyRoleFilter(\Illuminate\Database\Eloquent\Builder $query, string $peran): void
+    {
+        if (in_array($peran, [Role::ADMIN, Role::RANGER, Role::CITIZEN], true)) {
+            $query->whereHas('role', fn ($roleQuery) => $roleQuery->where('name', $peran));
+        }
+    }
+
+    private function applyStatusFilter(\Illuminate\Database\Eloquent\Builder $query, string $status): void
+    {
+        match ($status) {
+            'terhapus' => $query->onlyTrashed(),
+            'aktif' => $query->where('is_active', true),
+            'nonaktif' => $query->where('is_active', false),
+            default => null,
+        };
+    }
+
+    private function applySearchFilter(\Illuminate\Database\Eloquent\Builder $query, string $q): void
+    {
+        if ($q !== '') {
+            $like = '%'.addcslashes($q, '%_\\').'%';
+            $query->where(function ($query) use ($like): void {
+                $query->where('name', 'like', $like)
+                    ->orWhere('email', 'like', $like);
+            });
+        }
     }
 
     public function create(): View
