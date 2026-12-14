@@ -45,6 +45,8 @@ class GisMapDataService
     }
 
     /**
+     * Extract heatmap points from incidents array.
+     * 
      * @param  list<array<string, mixed>>  $incidents
      * @return list<array{0: float, 1: float, 2: float}>
      */
@@ -54,7 +56,7 @@ class GisMapDataService
             fn (array $incident): array => [
                 $incident['lat'],
                 $incident['lng'],
-                $incident['heatmap_intensity']
+                $incident['heatmap_intensity'],
             ],
             $incidents
         );
