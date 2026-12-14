@@ -39,6 +39,11 @@ class Observation extends Model
         return $this->belongsTo(Patrol::class);
     }
 
+    public function isOwnedBy(User $ranger): bool
+    {
+        return $this->patrol?->isOwnedBy($ranger) ?? false;
+    }
+
     public function evidences(): HasMany
     {
         return $this->hasMany(Evidence::class);

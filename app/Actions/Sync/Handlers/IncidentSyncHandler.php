@@ -76,7 +76,7 @@ class IncidentSyncHandler implements SyncEntityHandler
             return null;
         }
 
-        if ((int) $existing->reporter_id !== (int) $ranger->id) {
+        if (! $existing->isReportedBy($ranger)) {
             return SyncResult::failed('Anda tidak memiliki izin mengakses laporan milik pengguna lain.', 403, false);
         }
 
@@ -100,7 +100,7 @@ class IncidentSyncHandler implements SyncEntityHandler
                 return SyncResult::parentMissing('Observasi sumber belum tersinkronisasi di server.');
             }
             $patrol = $sourceObs->patrol;
-            if ($patrol && (int) $patrol->ranger_id !== (int) $ranger->id) {
+            if ($patrol && ! $patrol->isOwnedBy($ranger)) {
                 return SyncResult::failed('Anda tidak memiliki izin menautkan observasi milik Ranger lain.', 403, false);
             }
             $payload['patrol_id'] = $patrol?->id;
@@ -113,7 +113,7 @@ class IncidentSyncHandler implements SyncEntityHandler
             if (! $patrol && ! empty($payload['patrol_client_uuid'])) {
                 return SyncResult::parentMissing('Patroli terkait laporan belum tersedia di server.');
             }
-            if ($patrol && (int) $patrol->ranger_id !== (int) $ranger->id) {
+            if ($patrol && ! $patrol->isOwnedBy($ranger)) {
                 return SyncResult::failed('Anda tidak memiliki izin menautkan laporan ke patroli milik Ranger lain.', 403, false);
             }
             if ($patrol) {

@@ -28,7 +28,7 @@ class PatrolSyncHandler implements SyncEntityHandler
             return SyncResult::parentMissing('Patroli tidak ditemukan di server.');
         }
 
-        if ((int) $patrol->ranger_id !== (int) $ranger->id) {
+        if (! $patrol->isOwnedBy($ranger)) {
             return SyncResult::failed('Anda tidak memiliki izin untuk menyinkronkan patroli milik Ranger lain.', 403, false);
         }
 
