@@ -27,6 +27,16 @@ export const SYNC_CONFIG = {
 };
 
 let inMemoryLock = Promise.resolve();
+let pageSyncAbortController = new AbortController();
+
+if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', () => pageSyncAbortController.abort());
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            pageSyncAbortController = new AbortController();
+        }
+    });
+}
 
 function dispatchEvent(name, detail = {}) {
     window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -64,10 +74,14 @@ function hasFailedParent(item, failedUuidSet) {
     return parentCandidates.some((uuid) => failedUuidSet.has(uuid));
 }
 
-async function withSyncLock(userId, callback) {
+async function withSyncLock(userId, callback, pageAbortSignal) {
     const lockName = `fg-sync-u${userId}`;
     if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
-        return await navigator.locks.request(lockName, async () => await callback());
+        return await navigator.locks.request(
+            lockName,
+            { signal: pageAbortSignal },
+            async () => await callback(),
+        );
     }
 
     const previousLock = inMemoryLock;
@@ -84,7 +98,7 @@ async function withSyncLock(userId, callback) {
     }
 }
 
-async function sendSingleRecord(userId, item) {
+async function sendSingleRecord(userId, item, pageAbortSignal) {
     const formData = new FormData();
     formData.append('entity_type', item.entity_type);
     formData.append('client_uuid', item.client_uuid);
@@ -110,25 +124,43 @@ async function sendSingleRecord(userId, item) {
         headers['X-CSRF-TOKEN'] = csrfToken;
     }
 
-    const response = await fetch(SYNC_CONFIG.ENDPOINT, {
-        method: 'POST',
-        body: formData,
-        headers,
-        credentials: 'same-origin',
-        signal: AbortSignal.timeout(SYNC_CONFIG.REQUEST_TIMEOUT_MS),
-    });
+    const requestController = new AbortController();
+    const timeoutId = window.setTimeout(
+        () => requestController.abort(new DOMException('Sync request timed out.', 'TimeoutError')),
+        SYNC_CONFIG.REQUEST_TIMEOUT_MS,
+    );
+    const abortOnPageHide = () => requestController.abort();
+    if (pageAbortSignal.aborted) {
+        abortOnPageHide();
+    } else {
+        pageAbortSignal.addEventListener('abort', abortOnPageHide, { once: true });
+    }
 
+    let response;
     let body = null;
     try {
-        body = await response.json();
-    } catch {
-        body = null;
+        response = await fetch(SYNC_CONFIG.ENDPOINT, {
+            method: 'POST',
+            body: formData,
+            headers,
+            credentials: 'same-origin',
+            signal: requestController.signal,
+        });
+        try {
+            body = await response.json();
+        } catch {
+            body = null;
+        }
+    } finally {
+        window.clearTimeout(timeoutId);
+        pageAbortSignal.removeEventListener('abort', abortOnPageHide);
     }
 
     return { response, body };
 }
 
 export async function runSync(userId) {
+    const pageAbortSignal = pageSyncAbortController.signal;
     if (!navigator.onLine) {
         return {
             skipped: true,
@@ -176,6 +208,11 @@ export async function runSync(userId) {
             let madeProgress = false;
 
             for (const item of queueToProcess) {
+                if (pageAbortSignal.aborted) {
+                    deferredNext.push(item);
+                    break;
+                }
+
                 if (!navigator.onLine) {
                     deferredNext.push(item);
                     break;
@@ -211,7 +248,7 @@ export async function runSync(userId) {
                 }
 
                 try {
-                    const { response, body } = await sendSingleRecord(userId, item);
+                    const { response, body } = await sendSingleRecord(userId, item, pageAbortSignal);
                     const httpStatus = response.status;
 
                     if (httpStatus === 401 || httpStatus === 419) {
@@ -315,6 +352,11 @@ export async function runSync(userId) {
                         retryable: true,
                     });
                 } catch (error) {
+                    if (pageAbortSignal.aborted) {
+                        deferredNext.push(item);
+                        break;
+                    }
+
                     const nextAttempts = (item.attempts || 0) + 1;
                     const reachedMax = nextAttempts >= SYNC_CONFIG.MAX_TRANSIENT_ATTEMPTS;
                     const errMsg = error?.name === 'TimeoutError'
@@ -343,8 +385,11 @@ export async function runSync(userId) {
                 }
             }
 
-            if (summary.pausedForAuth || !madeProgress) {
-                if (!summary.pausedForAuth && deferredNext.length > 0 && pass >= SYNC_CONFIG.MAX_DEFER_PASSES) {
+            if (pageAbortSignal.aborted || summary.pausedForAuth || !madeProgress) {
+                if (!pageAbortSignal.aborted
+                    && !summary.pausedForAuth
+                    && deferredNext.length > 0
+                    && pass >= SYNC_CONFIG.MAX_DEFER_PASSES) {
                     summary.deferred += deferredNext.length;
                 }
                 break;
@@ -357,7 +402,7 @@ export async function runSync(userId) {
         dispatchEvent('fg:sync-complete', summary);
 
         return summary;
-    });
+    }, pageAbortSignal);
 }
 
 export function createSyncApi(userId) {
