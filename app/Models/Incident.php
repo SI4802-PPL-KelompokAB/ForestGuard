@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasCoordinateCasts;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -10,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Incident extends Model
 {
-    use HasFactory;
+    use HasCoordinateCasts, HasFactory;
 
     public const PENDING_VERIFICATION_STATUSES = ['Reported', 'Under Verification'];
 
@@ -33,18 +34,14 @@ class Incident extends Model
         'resolved_at',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'latitude' => 'decimal:7',
-            'longitude' => 'decimal:7',
-            'gps_accuracy' => 'decimal:2',
-            'occurred_at' => 'datetime',
-            'resolved_at' => 'datetime',
-            'created_at' => 'datetime',
-            'updated_at' => 'datetime',
-        ];
-    }
+    /** @var array<string, string> */
+    protected $casts = [
+        'gps_accuracy' => 'decimal:2',
+        'occurred_at' => 'datetime',
+        'resolved_at' => 'datetime',
+        'created_at' => 'datetime',
+        'updated_at' => 'datetime',
+    ];
 
     public function reporter(): BelongsTo
     {

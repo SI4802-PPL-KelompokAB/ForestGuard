@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasCoordinateCasts;
 use Database\Factories\PatrolTrackFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -9,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PatrolTrack extends Model
 {
+    use HasCoordinateCasts;
+
     /** @use HasFactory<PatrolTrackFactory> */
     use HasFactory;
 
@@ -22,14 +25,10 @@ class PatrolTrack extends Model
         'recorded_at',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'latitude' => 'decimal:7',
-            'longitude' => 'decimal:7',
-            'recorded_at' => 'datetime',
-        ];
-    }
+    /** @var array<string, string> */
+    protected $casts = [
+        'recorded_at' => 'datetime',
+    ];
 
     public function patrol(): BelongsTo
     {
