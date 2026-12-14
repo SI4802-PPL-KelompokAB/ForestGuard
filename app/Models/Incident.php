@@ -63,6 +63,15 @@ class Incident extends Model
             && (float) $this->longitude <= 180;
     }
 
+    /** @return array{0: ?float, 1: ?float} */
+    public function coordinates(): array
+    {
+        return [
+            $this->latitude !== null ? (float) $this->latitude : null,
+            $this->longitude !== null ? (float) $this->longitude : null,
+        ];
+    }
+
     public function incidentType(): BelongsTo
     {
         return $this->belongsTo(IncidentType::class);

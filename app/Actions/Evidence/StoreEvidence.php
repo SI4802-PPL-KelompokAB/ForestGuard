@@ -246,23 +246,6 @@ class StoreEvidence
      */
     private function resolveParentCoordinates(Incident|Observation|InvestigationUpdate $parent): array
     {
-        if ($parent instanceof Incident || $parent instanceof Observation) {
-            $lat = $parent->latitude !== null ? (float) $parent->latitude : null;
-            $lon = $parent->longitude !== null ? (float) $parent->longitude : null;
-
-            return [$lat, $lon];
-        }
-
-        if ($parent instanceof InvestigationUpdate) {
-            $incident = $parent->incident;
-            if ($incident !== null) {
-                $lat = $incident->latitude !== null ? (float) $incident->latitude : null;
-                $lon = $incident->longitude !== null ? (float) $incident->longitude : null;
-
-                return [$lat, $lon];
-            }
-        }
-
-        return [null, null];
+        return $parent->coordinates();
     }
 }
