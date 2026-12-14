@@ -33,7 +33,7 @@ class ObservationSyncHandler implements SyncEntityHandler
         if ($existing) {
             $ownerId = $existing->patrol?->ranger_id;
             if ((int) $ownerId !== (int) $ranger->id) {
-                return SyncResult::failed('Anda tidak memiliki izin mengakses observasi milik Ranger lain.', 403, false);
+                return SyncResult::failed('Anda tidak memiliki izin mengakses observasi milik Ranger lain.', ['httpStatus' => 403]);
             }
 
             return SyncResult::duplicate($existing->id, 'Observasi lapangan sudah pernah disinkronkan.');
@@ -62,9 +62,9 @@ class ObservationSyncHandler implements SyncEntityHandler
         $validator = Validator::make($data, $requestRules->rules(), $requestRules->messages());
 
         if ($validator->fails()) {
-            return SyncResult::failed($validator->errors()->first(), 422, false, [
+            return SyncResult::failed($validator->errors()->first(), ['meta' => [
                 'errors' => $validator->errors()->toArray(),
-            ]);
+            ]]);
         }
 
         try {
@@ -75,7 +75,7 @@ class ObservationSyncHandler implements SyncEntityHandler
                 $photo,
             );
         } catch (PatrolConflict $exception) {
-            return SyncResult::failed($exception->getMessage(), 409, false);
+            return SyncResult::failed($exception->getMessage(), ['httpStatus' => 409]);
         }
 
         return SyncResult::synced($observation->id, 'Observasi lapangan berhasil disinkronkan.');

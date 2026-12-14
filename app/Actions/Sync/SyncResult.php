@@ -4,40 +4,74 @@ namespace App\Actions\Sync;
 
 readonly class SyncResult
 {
+    public string $status;
+
+    public ?int $entityId;
+
+    public string $message;
+
+    public bool $retryable;
+
+    public int $httpStatus;
+
+    /** @var array<string, mixed> */
+    public array $meta;
+
     /**
-     * @param  array<string, mixed>  $meta
+     * @param  array{status: string, entityId: ?int, message: string, retryable: bool, httpStatus: int, meta?: array<string, mixed>}  $attributes
      */
-    public function __construct(
-        public string $status,
-        public ?int $entityId,
-        public string $message,
-        public bool $retryable,
-        public int $httpStatus,
-        public array $meta = [],
-    ) {}
+    private function __construct(array $attributes)
+    {
+        $this->status = $attributes['status'];
+        $this->entityId = $attributes['entityId'];
+        $this->message = $attributes['message'];
+        $this->retryable = $attributes['retryable'];
+        $this->httpStatus = $attributes['httpStatus'];
+        $this->meta = $attributes['meta'] ?? [];
+    }
 
     /** @param array<string, mixed> $meta */
     public static function synced(?int $entityId, string $message = 'Data berhasil disinkronkan.', array $meta = []): self
     {
-        return new self('synced', $entityId, $message, false, 200, $meta);
+        return new self(compact('entityId', 'message', 'meta') + [
+            'status' => 'synced',
+            'retryable' => false,
+            'httpStatus' => 200,
+        ]);
     }
 
     /** @param array<string, mixed> $meta */
     public static function duplicate(?int $entityId, string $message = 'Data sudah pernah disinkronkan (idempoten).', array $meta = []): self
     {
-        return new self('duplicate', $entityId, $message, false, 200, $meta);
+        return new self(compact('entityId', 'message', 'meta') + [
+            'status' => 'duplicate',
+            'retryable' => false,
+            'httpStatus' => 200,
+        ]);
     }
 
     /** @param array<string, mixed> $meta */
     public static function parentMissing(string $message = 'Data induk belum tersedia di server.', array $meta = []): self
     {
-        return new self('parent_missing', null, $message, true, 409, $meta);
+        return new self(compact('message', 'meta') + [
+            'status' => 'parent_missing',
+            'entityId' => null,
+            'retryable' => true,
+            'httpStatus' => 409,
+        ]);
     }
 
-    /** @param array<string, mixed> $meta */
-    public static function failed(string $message, int $httpStatus = 422, bool $retryable = false, array $meta = []): self
+    /** @param array{httpStatus?: int, retryable?: bool, meta?: array<string, mixed>} $options */
+    public static function failed(string $message, array $options = []): self
     {
-        return new self('failed', null, $message, $retryable, $httpStatus, $meta);
+        return new self([
+            'status' => 'failed',
+            'entityId' => null,
+            'message' => $message,
+            'retryable' => $options['retryable'] ?? false,
+            'httpStatus' => $options['httpStatus'] ?? 422,
+            'meta' => $options['meta'] ?? [],
+        ]);
     }
 
     /** @return array<string, mixed> */

@@ -45,7 +45,7 @@ class SyncRecordService
         $existingLedger = SyncRecord::query()->where('client_uuid', $clientUuid)->first();
         if ($existingLedger) {
             if ((int) $existingLedger->user_id !== (int) $ranger->id) {
-                return SyncResult::failed('Client UUID tidak valid atau milik pengguna lain.', 403, false);
+                return SyncResult::failed('Client UUID tidak valid atau milik pengguna lain.', ['httpStatus' => 403]);
             }
 
             if ($existingLedger->status === SyncRecordStatus::Synced) {
@@ -61,7 +61,7 @@ class SyncRecordService
                 $entityType,
                 $clientUuid,
                 $payload,
-                SyncResult::failed("Tipe entitas '{$entityType}' tidak didukung untuk sinkronisasi.", 422, false),
+                SyncResult::failed("Tipe entitas '{$entityType}' tidak didukung untuk sinkronisasi."),
             );
         }
 
@@ -69,7 +69,7 @@ class SyncRecordService
             $result = $handler->handle($ranger, $entityType, $clientUuid, $payload, $photo);
         } catch (ValidationException $exception) {
             $firstMessage = collect($exception->errors())->flatten()->first() ?: 'Validasi data sinkronisasi gagal.';
-            $result = SyncResult::failed((string) $firstMessage, 422, false, ['errors' => $exception->errors()]);
+            $result = SyncResult::failed((string) $firstMessage, ['meta' => ['errors' => $exception->errors()]]);
         } catch (UniqueConstraintViolationException $exception) {
             $result = SyncResult::duplicate($existingLedger?->entity_id, 'Data duplikat terdeteksi dan diabaikan (idempoten).');
         } catch (QueryException $exception) {
@@ -82,7 +82,7 @@ class SyncRecordService
                     'entity_type' => $entityType,
                     'error_class' => $exception::class,
                 ]);
-                $result = SyncResult::failed('Terjadi kesalahan server saat menyimpan data. Silakan coba lagi.', 500, true);
+                $result = SyncResult::failed('Terjadi kesalahan server saat menyimpan data. Silakan coba lagi.', ['httpStatus' => 500, 'retryable' => true]);
             }
         } catch (Throwable $exception) {
             Log::error('Kesalahan tidak terduga saat sinkronisasi.', [
@@ -91,7 +91,7 @@ class SyncRecordService
                 'entity_type' => $entityType,
                 'error_class' => $exception::class,
             ]);
-            $result = SyncResult::failed('Terjadi kesalahan server saat memproses sinkronisasi. Silakan coba lagi.', 500, true);
+            $result = SyncResult::failed('Terjadi kesalahan server saat memproses sinkronisasi. Silakan coba lagi.', ['httpStatus' => 500, 'retryable' => true]);
         }
 
         return $this->recordResult($ranger, $existingLedger, $entityType, $clientUuid, $payload, $result);

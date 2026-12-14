@@ -38,7 +38,7 @@ class PatrolTrackSyncHandler implements SyncEntityHandler
         if ($existing) {
             $ownerId = $existing->patrol?->ranger_id;
             if ((int) $ownerId !== (int) $ranger->id) {
-                return SyncResult::failed('Anda tidak memiliki izin mengakses titik rute milik Ranger lain.', 403, false);
+                return SyncResult::failed('Anda tidak memiliki izin mengakses titik rute milik Ranger lain.', ['httpStatus' => 403]);
             }
 
             return SyncResult::duplicate($existing->id, 'Titik rute GPS sudah pernah disinkronkan.');
@@ -62,7 +62,7 @@ class PatrolTrackSyncHandler implements SyncEntityHandler
                 'recorded_at' => $payload['recorded_at'] ?? null,
             ]]);
         } catch (PatrolConflict $exception) {
-            return SyncResult::failed($exception->getMessage(), 409, false);
+            return SyncResult::failed($exception->getMessage(), ['httpStatus' => 409]);
         }
 
         $track = $tracks->first();

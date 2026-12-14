@@ -2,6 +2,7 @@
 
 namespace App\Actions\Ranger;
 
+use App\Actions\Evidence\EvidenceUploadData;
 use App\Actions\Evidence\StoreEvidence;
 use App\Enums\PatrolStatus;
 use App\Exceptions\PatrolConflict;
@@ -52,7 +53,11 @@ class StoreObservation
         $observation = $this->createObservationRecord($patrol, $data);
 
         if ($photo !== null) {
-            $evidence = $this->storeEvidence->handle($observation, $photo, $lockedRanger);
+            $evidence = $this->storeEvidence->handle(new EvidenceUploadData([
+                'parent' => $observation,
+                'file' => $photo,
+                'uploader' => $lockedRanger,
+            ]));
         }
 
         return $observation->load('evidences');

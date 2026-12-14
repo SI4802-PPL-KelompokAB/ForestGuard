@@ -2,6 +2,7 @@
 
 namespace App\Actions\Ranger;
 
+use App\Actions\Evidence\EvidenceUploadData;
 use App\Actions\Evidence\StoreEvidence;
 use App\Exceptions\InvalidStatusTransitionException;
 use App\Models\CaseStatus;
@@ -87,15 +88,12 @@ class SubmitInvestigationUpdate
 
     private function storeUpdateEvidence(InvestigationUpdate $update, UploadedFile $photo, User $ranger, string $clientUuid): Evidence
     {
-        return $this->storeEvidence->handle(
-            $update,
-            $photo,
-            $ranger,
-            $clientUuid,
-            null,
-            null,
-            'photo'
-        );
+        return $this->storeEvidence->handle(new EvidenceUploadData([
+            'parent' => $update,
+            'file' => $photo,
+            'uploader' => $ranger,
+            'client_uuid' => $clientUuid,
+        ]));
     }
 
     private function lockAndAuthorizeIncident(User $ranger, Incident $incident): Incident
