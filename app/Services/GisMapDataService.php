@@ -52,14 +52,13 @@ class GisMapDataService
      */
     private function extractHeatmapPoints(array $incidents): array
     {
-        return array_map(
-            fn (array $incident): array => [
+        return array_map(function (array $incident): array {
+            return [
                 $incident['lat'],
                 $incident['lng'],
                 $incident['heatmap_intensity'],
-            ],
-            $incidents
-        );
+            ];
+        }, $incidents);
     }
 
     /**
