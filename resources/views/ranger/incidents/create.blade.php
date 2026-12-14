@@ -40,7 +40,7 @@
         @if ($sourceObservation)
             <p class="mb-4 text-sm text-slate-600">Dari observasi {{ $sourceObservation->category->value }} pada patroli {{ $sourceObservation->patrol->code }}. Periksa rincian, pilih jenis insiden, dan lampirkan foto sebelum mengirim laporan.</p>
         @endif
-        <form method="POST" action="{{ route('ranger.incidents.store') }}" enctype="multipart/form-data" id="incidentForm" data-offline-incident="true" class="space-y-6">
+        <form method="POST" action="{{ route('ranger.incidents.store') }}" enctype="multipart/form-data" id="incidentForm" data-offline-incident="true" data-timezone="{{ config('app.timezone') }}" class="space-y-6">
             @csrf
             <input type="hidden" name="client_uuid" id="client_uuid" value="{{ old('client_uuid', (string) Illuminate\Support\Str::uuid()) }}">
             @if ($sourceObservation || $activePatrol)

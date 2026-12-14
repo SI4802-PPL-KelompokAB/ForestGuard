@@ -42,6 +42,9 @@ const SYNCABLE_ENTITY_TYPES = new Set([
 ]);
 
 let activeSyncPromise = null;
+let onlineSyncTimer = null;
+let pageIsLeaving = false;
+const ONLINE_SYNC_DEBOUNCE_MS = 500;
 
 export function getRangerContext() {
     const roleMeta = document.querySelector('meta[name="fg-user-role"]');
@@ -467,19 +470,16 @@ function attachLogoutGuard(userId) {
 
             event.preventDefault();
 
-            let summary = { pending: 0, failed: 0 };
+            let summary = { pending: window.__fgPendingSyncCount || 0, failed: 0 };
             try {
-                summary = await Promise.race([
-                    getQueueSummary(userId),
-                    new Promise((resolve) => window.setTimeout(() => resolve({ pending: window.__fgPendingSyncCount || 0, failed: 0 }), 350)),
-                ]);
+                summary = await getQueueSummary(userId);
             } catch {
                 // Allow logout cleanly
             }
 
             const unsyncedCount = (summary.pending || 0) + (summary.failed || 0);
             if (unsyncedCount > 0) {
-                const warningMessage = `Masih ada ${summary.pending} data tertunda dan ${summary.failed} data gagal sinkronisasi yang belum terkirim ke server. Data tertunda Anda akan tetap tersimpan aman di perangkat. Tetap keluar dari akun?`;
+                const warningMessage = `Masih ada ${unsyncedCount} data tertunda atau gagal disinkronkan (${summary.pending} tertunda, ${summary.failed} gagal) yang belum terkirim ke server. Data tetap tersimpan aman di perangkat. Tetap keluar dari akun?`;
                 const confirmed = await askLogoutConfirmation(warningMessage);
                 if (!confirmed) {
                     return;
@@ -589,11 +589,27 @@ export async function initRangerOfflineSupport() {
         escapeHtml,
     };
 
+    window.addEventListener('fg:offline-queue-updated', () => {
+        refreshSummaryWidgets(userId);
+    });
+
+    const incidentSupportReady = initRangerIncidentOfflineSupport();
+
     const renderConnectivity = () => updateConnectivityBadges(navigator.onLine);
     window.addEventListener('online', renderConnectivity);
     window.addEventListener('offline', renderConnectivity);
     renderConnectivity();
     attachLogoutGuard(userId);
+
+    await openDatabase(userId).then((db) => db.close()).catch(() => null);
+
+    if (navigator.onLine) {
+        const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
+        if (counts.pending > 0) {
+            await syncApi.syncNow().catch(() => null);
+            await refreshSummaryWidgets(userId);
+        }
+    }
 
     if ('serviceWorker' in navigator) {
         try {
@@ -603,34 +619,49 @@ export async function initRangerOfflineSupport() {
         }
     }
 
-    await openDatabase(userId).then((db) => db.close()).catch(() => null);
     await hydratePatrolShowFromOffline();
     await hydratePatrolIndexFromOffline();
-    await initRangerIncidentOfflineSupport();
+    await incidentSupportReady;
     await refreshSummaryWidgets(userId);
     window.dispatchEvent(new CustomEvent('fg:offline-ready', { detail: { userId } }));
 
     if (navigator.onLine) {
-        const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
-        if (counts.pending > 0) {
-            await syncApi.syncNow().catch(() => null);
-        }
         await syncBootstrapAndPrecache(userId);
         await flushSyncQueue(userId);
         await refreshSummaryWidgets(userId);
     }
 
     window.addEventListener('online', async () => {
-        const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
-        if (counts.pending > 0) {
-            await syncApi.syncNow().catch(() => null);
-        }
-        await syncBootstrapAndPrecache(userId);
-        await flushSyncQueue(userId);
-        await refreshSummaryWidgets(userId);
+        window.clearTimeout(onlineSyncTimer);
+        onlineSyncTimer = window.setTimeout(async () => {
+            onlineSyncTimer = null;
+            const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
+            if (pageIsLeaving) {
+                return;
+            }
+            if (counts.pending > 0) {
+                await syncApi.syncNow().catch(() => null);
+            }
+            if (pageIsLeaving) {
+                return;
+            }
+            await syncBootstrapAndPrecache(userId);
+            if (pageIsLeaving) {
+                return;
+            }
+            await flushSyncQueue(userId);
+            await refreshSummaryWidgets(userId);
+        }, ONLINE_SYNC_DEBOUNCE_MS);
     });
 
-    window.addEventListener('fg:offline-queue-updated', () => {
-        refreshSummaryWidgets(userId);
+    window.addEventListener('pagehide', () => {
+        pageIsLeaving = true;
+        window.clearTimeout(onlineSyncTimer);
+        onlineSyncTimer = null;
+    });
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted) {
+            pageIsLeaving = false;
+        }
     });
 }

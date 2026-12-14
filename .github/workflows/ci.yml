@@ -72,7 +72,7 @@ jobs:
           EVIDENCE_DISK=local
           SESSION_DRIVER=database
           CACHE_STORE=database
-          QUEUE_CONNECTION=sync
+          QUEUE_CONNECTION=database
           EOF
 
       - name: Install NPM Dependencies & Build Assets

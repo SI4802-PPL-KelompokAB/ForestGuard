@@ -234,8 +234,8 @@ async function initPatrolTrackingAndMap() {
         }
         watcherStarted = true;
 
-        let lastSentLat = null;
-        let lastSentLon = null;
+        let lastObservedLat = null;
+        let lastObservedLon = null;
         let pendingQueue = JSON.parse(localStorage.getItem('pending_patrol_tracks_' + recordTrackUrl) || '[]');
 
         const updateGpsStatus = (text, isSuccess) => {
@@ -354,15 +354,30 @@ async function initPatrolTrackingAndMap() {
             }
         };
 
+        const showCurrentLocation = (latitude, longitude) => {
+            const point = [Number(latitude.toFixed(7)), Number(longitude.toFixed(7))];
+            if (!currentMarker) {
+                currentMarker = L.marker(point, { icon: liveIcon }).addTo(map).bindPopup('Posisi Terkini');
+            } else {
+                currentMarker.setLatLng(point);
+            }
+            map.panTo(point);
+        };
+
         updateGpsStatus('Mencari sinyal GPS...', false);
         watchId = navigator.geolocation.watchPosition(
             (position) => {
                 rememberDevicePosition(position);
                 const { latitude, longitude, accuracy } = position.coords;
 
-                if (lastSentLat === null || Math.abs(latitude - lastSentLat) > 0.00005 || Math.abs(longitude - lastSentLon) > 0.00005) {
-                    lastSentLat = latitude;
-                    lastSentLon = longitude;
+                if (lastObservedLat === null || lastObservedLon === null) {
+                    lastObservedLat = latitude;
+                    lastObservedLon = longitude;
+                    showCurrentLocation(latitude, longitude);
+                    updateGpsStatus('GPS aktif; menunggu perpindahan untuk merekam rute', true);
+                } else if (Math.abs(latitude - lastObservedLat) > 0.00005 || Math.abs(longitude - lastObservedLon) > 0.00005) {
+                    lastObservedLat = latitude;
+                    lastObservedLon = longitude;
                     sendTrackPoint(latitude, longitude);
                 } else {
                     updateGpsStatus(`GPS Aktif (Akurasi: ±${Math.round(accuracy)}m)`, true);
