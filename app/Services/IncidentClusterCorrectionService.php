@@ -36,36 +36,32 @@ class IncidentClusterCorrectionService
             $affected = $this->gatherAffectedIncidents($sourceMembers, $target);
 
             [$assignments, $snapshot] = $this->lockAndSnapshotAffected($affected, $source, $target);
-            $leadCluster = $this->determineLeadCluster($target, $source, $selected, $sourceMembers);
+            $leadCluster = $this->determineLeadCluster($target, $source, [
+                'selected' => $selected,
+                'sourceMembers' => $sourceMembers,
+            ]);
 
-            $confirmationResult = $this->handleConfirmation(
-                $actor,
-                $revision,
-                $operation,
-                $source,
-                $target,
-                $selected,
-                $snapshot,
-                $assignments,
-                $leadCluster,
-                $data
-            );
+            $context = new IncidentClusterCorrectionContext([
+                'actor' => $actor,
+                'revision' => $revision,
+                'operation' => $operation,
+                'source' => $source,
+                'target' => $target,
+                'selected' => $selected,
+                'affected' => $affected,
+                'snapshot' => $snapshot,
+                'assignments' => $assignments,
+                'leadCluster' => $leadCluster,
+                'data' => $data,
+            ]);
+
+            $confirmationResult = $this->handleConfirmation($context);
 
             if (isset($confirmationResult['preview'])) {
                 return $confirmationResult;
             }
 
-            return $this->commitCorrection(
-                $actor,
-                $operation,
-                $source,
-                $target,
-                $selected,
-                $affected,
-                $snapshot,
-                $leadCluster,
-                $confirmationResult['lead']
-            );
+            return $this->commitCorrection($context, $confirmationResult['lead']);
         });
     }
 
@@ -92,9 +88,12 @@ class IncidentClusterCorrectionService
      * @param  list<int>  $selected
      * @param  list<int>  $sourceMembers
      */
-    private function determineLeadCluster(?IncidentCluster $target, IncidentCluster $source, array $selected, array $sourceMembers): ?IncidentCluster
+    /**
+     * @param  array{selected: list<int>, sourceMembers: list<int>}  $selection
+     */
+    private function determineLeadCluster(?IncidentCluster $target, IncidentCluster $source, array $selection): ?IncidentCluster
     {
-        return $target ?? (count($selected) < count($sourceMembers) ? $source : null);
+        return $target ?? (count($selection['selected']) < count($selection['sourceMembers']) ? $source : null);
     }
 
     private function findActiveSourceCluster(int $sourceId): IncidentCluster
@@ -173,34 +172,24 @@ class IncidentClusterCorrectionService
      * @param  array<string, mixed>  $data
      * @return array{preview?: array<string, mixed>, lead?: ?User}
      */
-    private function handleConfirmation(
-        User $actor,
-        int $revision,
-        string $operation,
-        IncidentCluster $source,
-        ?IncidentCluster $target,
-        array $selected,
-        array $snapshot,
-        $assignments,
-        ?IncidentCluster $leadCluster,
-        array $data
-    ): array {
-        $token = $data['confirmation'] ?? null;
-        $needsConfirmation = $this->checkIfConfirmationNeeded($assignments, $source, $target);
+    private function handleConfirmation(IncidentClusterCorrectionContext $context): array
+    {
+        $token = $context->data['confirmation'] ?? null;
+        $needsConfirmation = $this->checkIfConfirmationNeeded($context->assignments, $context->source, $context->target);
 
         if (! $needsConfirmation && $token === null) {
             return ['lead' => null];
         }
 
-        $signature = $this->generateSignature($actor, $revision, $operation, $source, $target, $selected, $snapshot);
+        $signature = $this->generateSignature($context);
         $rangers = $this->fetchAvailableRangers();
 
         if ($token === null) {
-            return $this->buildPreviewResponse($signature, $source, $target, $operation, $revision, $selected, $assignments, $leadCluster, $rangers);
+            return $this->buildPreviewResponse($context, $signature, $rangers);
         }
 
         $this->validateConfirmationToken($token, $signature);
-        $lead = $this->resolveLeadRanger($leadCluster, $rangers, $data);
+        $lead = $this->resolveLeadRanger($context->leadCluster, $rangers, $context->data);
 
         return ['lead' => $lead];
     }
@@ -217,17 +206,16 @@ class IncidentClusterCorrectionService
      * @param  list<int>  $selected
      * @param  array<string, mixed>  $snapshot
      */
-    private function generateSignature(
-        User $actor,
-        int $revision,
-        string $operation,
-        IncidentCluster $source,
-        ?IncidentCluster $target,
-        array $selected,
-        array $snapshot
-    ): string {
+    private function generateSignature(IncidentClusterCorrectionContext $context): string
+    {
         return hash('sha256', json_encode([
-            $actor->id, $revision, $operation, $source->id, $target?->id, $selected, $snapshot,
+            $context->actor->id,
+            $context->revision,
+            $context->operation,
+            $context->source->id,
+            $context->target?->id,
+            $context->selected,
+            $context->snapshot,
         ], JSON_THROW_ON_ERROR));
     }
 
@@ -245,27 +233,18 @@ class IncidentClusterCorrectionService
      * @param  \Illuminate\Database\Eloquent\Builder<User>  $rangers
      * @return array{preview: array<string, mixed>}
      */
-    private function buildPreviewResponse(
-        string $signature,
-        IncidentCluster $source,
-        ?IncidentCluster $target,
-        string $operation,
-        int $revision,
-        array $selected,
-        $assignments,
-        ?IncidentCluster $leadCluster,
-        $rangers
-    ): array {
+    private function buildPreviewResponse(IncidentClusterCorrectionContext $context, string $signature, $rangers): array
+    {
         return ['preview' => [
             'token' => Crypt::encryptString($signature),
-            'source' => $source,
-            'target' => $target,
-            'operation' => $operation,
-            'revision' => $revision,
-            'selected' => $operation === 'merge' ? [] : $selected,
-            'assignments' => $assignments,
-            'leadCluster' => $leadCluster,
-            'rangers' => $leadCluster === null ? collect() : $rangers->orderBy('name')->get(['id', 'name']),
+            'source' => $context->source,
+            'target' => $context->target,
+            'operation' => $context->operation,
+            'revision' => $context->revision,
+            'selected' => $context->operation === 'merge' ? [] : $context->selected,
+            'assignments' => $context->assignments,
+            'leadCluster' => $context->leadCluster,
+            'rangers' => $context->leadCluster === null ? collect() : $rangers->orderBy('name')->get(['id', 'name']),
         ]];
     }
 
@@ -307,42 +286,33 @@ class IncidentClusterCorrectionService
      * @param  array<string, mixed>  $snapshot
      * @return array{cluster: ?IncidentCluster}
      */
-    private function commitCorrection(
-        User $actor,
-        string $operation,
-        IncidentCluster $source,
-        ?IncidentCluster $target,
-        array $selected,
-        array $affected,
-        array $snapshot,
-        ?IncidentCluster $leadCluster,
-        ?User $lead
-    ): array {
-        $source->incidents()->detach($selected);
-        $target?->incidents()->attach($selected);
-        Incident::query()->whereKey($affected)->update(['cluster_manually_managed' => true]);
+    private function commitCorrection(IncidentClusterCorrectionContext $context, ?User $lead): array
+    {
+        $context->source->incidents()->detach($context->selected);
+        $context->target?->incidents()->attach($context->selected);
+        Incident::query()->whereKey($context->affected)->update(['cluster_manually_managed' => true]);
 
-        $this->clustering->refreshCluster($source);
-        if ($target !== null) {
-            $this->clustering->refreshCluster($target);
+        $this->clustering->refreshCluster($context->source);
+        if ($context->target !== null) {
+            $this->clustering->refreshCluster($context->target);
         }
         if ($lead !== null) {
-            $leadCluster->update(['lead_ranger_id' => $lead->id]);
+            $context->leadCluster?->update(['lead_ranger_id' => $lead->id]);
         }
 
         DB::table('incident_cluster_corrections')->insert([
-            'source_cluster_id' => $source->id,
-            'target_cluster_id' => $target?->id,
-            'admin_id' => $actor->id,
-            'operation' => $operation,
-            'incident_ids' => json_encode($selected, JSON_THROW_ON_ERROR),
-            'assignment_snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR),
+            'source_cluster_id' => $context->source->id,
+            'target_cluster_id' => $context->target?->id,
+            'admin_id' => $context->actor->id,
+            'operation' => $context->operation,
+            'incident_ids' => json_encode($context->selected, JSON_THROW_ON_ERROR),
+            'assignment_snapshot' => json_encode($context->snapshot, JSON_THROW_ON_ERROR),
             'lead_ranger_id' => $lead?->id,
             'created_at' => now(),
         ]);
 
         $this->clustering->advanceRevision();
 
-        return ['cluster' => $target ?? ($source->report_count > 0 ? $source : null)];
+        return ['cluster' => $context->target ?? ($context->source->report_count > 0 ? $context->source : null)];
     }
 }

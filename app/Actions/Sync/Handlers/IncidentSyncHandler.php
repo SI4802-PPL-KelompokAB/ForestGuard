@@ -50,9 +50,9 @@ class IncidentSyncHandler implements SyncEntityHandler
         $validator = Validator::make($data, $requestRules->rules(), $requestRules->messages());
 
         if ($validator->fails()) {
-            return SyncResult::failed($validator->errors()->first(), 422, false, [
+            return SyncResult::failed($validator->errors()->first(), ['meta' => [
                 'errors' => $validator->errors()->toArray(),
-            ]);
+            ]]);
         }
 
         $incident = $this->storeIncidentReport->handle($ranger, $validator->validated(), $photo);
@@ -77,7 +77,7 @@ class IncidentSyncHandler implements SyncEntityHandler
         }
 
         if (! $existing->isReportedBy($ranger)) {
-            return SyncResult::failed('Anda tidak memiliki izin mengakses laporan milik pengguna lain.', 403, false);
+            return SyncResult::failed('Anda tidak memiliki izin mengakses laporan milik pengguna lain.', ['httpStatus' => 403]);
         }
 
         return SyncResult::duplicate($existing->id, 'Laporan insiden sudah pernah disinkronkan.', [
@@ -101,7 +101,7 @@ class IncidentSyncHandler implements SyncEntityHandler
             }
             $patrol = $sourceObs->patrol;
             if ($patrol && ! $patrol->isOwnedBy($ranger)) {
-                return SyncResult::failed('Anda tidak memiliki izin menautkan observasi milik Ranger lain.', 403, false);
+                return SyncResult::failed('Anda tidak memiliki izin menautkan observasi milik Ranger lain.', ['httpStatus' => 403]);
             }
             $payload['patrol_id'] = $patrol?->id;
 
@@ -114,7 +114,7 @@ class IncidentSyncHandler implements SyncEntityHandler
                 return SyncResult::parentMissing('Patroli terkait laporan belum tersedia di server.');
             }
             if ($patrol && ! $patrol->isOwnedBy($ranger)) {
-                return SyncResult::failed('Anda tidak memiliki izin menautkan laporan ke patroli milik Ranger lain.', 403, false);
+                return SyncResult::failed('Anda tidak memiliki izin menautkan laporan ke patroli milik Ranger lain.', ['httpStatus' => 403]);
             }
             if ($patrol) {
                 $payload['patrol_id'] = $patrol->id;

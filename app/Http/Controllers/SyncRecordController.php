@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Evidence\EvidenceUploadData;
 use App\Actions\Evidence\StoreEvidence;
 use App\Enums\SyncRecordStatus;
 use App\Jobs\ProcessSyncRecord;
@@ -100,14 +101,14 @@ class SyncRecordController extends Controller
                 ->firstOrFail(),
         };
 
-        $evidence = $storeEvidence->handle(
-            parent: $parent,
-            file: $request->file('photo'),
-            uploader: $request->user(),
-            clientUuid: $validated['client_uuid'],
-            browserLatitude: isset($validated['latitude']) ? (float) $validated['latitude'] : null,
-            browserLongitude: isset($validated['longitude']) ? (float) $validated['longitude'] : null,
-        );
+        $evidence = $storeEvidence->handle(new EvidenceUploadData([
+            'parent' => $parent,
+            'file' => $request->file('photo'),
+            'uploader' => $request->user(),
+            'client_uuid' => $validated['client_uuid'],
+            'browser_latitude' => isset($validated['latitude']) ? (float) $validated['latitude'] : null,
+            'browser_longitude' => isset($validated['longitude']) ? (float) $validated['longitude'] : null,
+        ]));
 
         return response()->json(['evidence' => $evidence], 201);
     }

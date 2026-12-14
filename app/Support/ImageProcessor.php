@@ -75,16 +75,16 @@ class ImageProcessor
         // 3. Lakukan kompresi gambar satu jalur (Intervention v3 + GdDriver)
         $compressed = $this->compressWithIntervention($realPath, $detectedMime);
 
-        return new ProcessedImage(
-            tempPath: $compressed['temp_path'],
-            mimeType: $compressed['mime_type'],
-            fileSize: $compressed['file_size'],
-            latitude: $exifData['latitude'],
-            longitude: $exifData['longitude'],
-            capturedAt: $exifData['captured_at'],
-            width: $compressed['width'],
-            height: $compressed['height'],
-        );
+        return new ProcessedImage([
+            'temp_path' => $compressed['temp_path'],
+            'mime_type' => $compressed['mime_type'],
+            'file_size' => $compressed['file_size'],
+            'latitude' => $exifData['latitude'],
+            'longitude' => $exifData['longitude'],
+            'captured_at' => $exifData['captured_at'],
+            'width' => $compressed['width'],
+            'height' => $compressed['height'],
+        ]);
     }
 
     /**
