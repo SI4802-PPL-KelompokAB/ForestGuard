@@ -23,13 +23,7 @@ class IncidentTypeController extends Controller
         $status = $request->string('status')->toString();
         $q = $request->string('q')->trim()->toString();
 
-        $incidentTypes = IncidentType::query()
-            ->when($status === 'terhapus', fn ($query) => $query->onlyTrashed())
-            ->when($status === 'aktif', fn ($query) => $query->withoutTrashed())
-            ->when($q !== '', function ($query) use ($q): void {
-                $like = '%'.addcslashes($q, '%_\\').'%';
-                $query->where('name', 'like', $like);
-            })
+        $incidentTypes = $this->buildIncidentTypeQuery($status, $q)
             ->withCount('incidents')
             ->orderBy('name')
             ->paginate(15)
@@ -40,6 +34,33 @@ class IncidentTypeController extends Controller
             'status' => $status,
             'q' => $q,
         ]);
+    }
+
+    private function buildIncidentTypeQuery(string $status, string $q): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = IncidentType::query();
+
+        $this->applyStatusFilter($query, $status);
+        $this->applySearchFilter($query, $q);
+
+        return $query;
+    }
+
+    private function applyStatusFilter(\Illuminate\Database\Eloquent\Builder $query, string $status): void
+    {
+        match ($status) {
+            'terhapus' => $query->onlyTrashed(),
+            'aktif' => $query->withoutTrashed(),
+            default => null,
+        };
+    }
+
+    private function applySearchFilter(\Illuminate\Database\Eloquent\Builder $query, string $q): void
+    {
+        if ($q !== '') {
+            $like = '%'.addcslashes($q, '%_\\').'%';
+            $query->where('name', 'like', $like);
+        }
     }
 
     public function create(): View

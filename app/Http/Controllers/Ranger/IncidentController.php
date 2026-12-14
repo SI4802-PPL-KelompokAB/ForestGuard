@@ -41,40 +41,35 @@ class IncidentController extends Controller
     {
         $incidentTypes = IncidentType::orderBy('name')->get();
         $forestAreas = ForestArea::orderBy('name')->get();
-
-        // Optional active patrol of current ranger
-        $activePatrol = Patrol::where('ranger_id', $request->user()->id)
-            ->where('status', PatrolStatus::InProgress)
-            ->first();
-
-        $sourceObservation = null;
-        if ($request->filled('observation')) {
-            $sourceObservation = Observation::with('patrol.forestArea')
-                ->whereHas('patrol', fn ($query) => $query->where('ranger_id', $request->user()->id))
-                ->findOrFail($request->integer('observation'));
-        }
+        $activePatrol = $this->fetchActivePatrol($request->user());
+        $sourceObservation = $this->fetchSourceObservation($request);
 
         return view('ranger.incidents.create', compact('incidentTypes', 'forestAreas', 'activePatrol', 'sourceObservation'));
+    }
+
+    private function fetchActivePatrol($user): ?Patrol
+    {
+        return Patrol::where('ranger_id', $user->id)
+            ->where('status', PatrolStatus::InProgress)
+            ->first();
+    }
+
+    private function fetchSourceObservation(Request $request): ?Observation
+    {
+        if (!$request->filled('observation')) {
+            return null;
+        }
+
+        return Observation::with('patrol.forestArea')
+            ->whereHas('patrol', fn ($query) => $query->where('ranger_id', $request->user()->id))
+            ->findOrFail($request->integer('observation'));
     }
 
     public function store(StoreIncidentRequest $request, StoreIncidentReport $action): RedirectResponse
     {
         $validated = $request->validated();
-
-        if (! empty($validated['patrol_id'])) {
-            $request->user()->patrols()->findOrFail($validated['patrol_id']);
-        }
-
-        // Automatically assign active patrol if not provided and exists
-        if (empty($validated['patrol_id'])) {
-            $activePatrol = Patrol::where('ranger_id', $request->user()->id)
-                ->where('status', PatrolStatus::InProgress)
-                ->first();
-
-            if ($activePatrol) {
-                $validated['patrol_id'] = $activePatrol->id;
-            }
-        }
+        $this->validatePatrolAccess($request->user(), $validated);
+        $this->assignActivePatrolIfNeeded($request->user(), $validated);
 
         $incident = $action->handle(
             $request->user(),
@@ -87,6 +82,28 @@ class IncidentController extends Controller
             ->with('incident_code', $incident->code);
     }
 
+    private function validatePatrolAccess($user, array $validated): void
+    {
+        if (!empty($validated['patrol_id'])) {
+            $user->patrols()->findOrFail($validated['patrol_id']);
+        }
+    }
+
+    private function assignActivePatrolIfNeeded($user, array &$validated): void
+    {
+        if (!empty($validated['patrol_id'])) {
+            return;
+        }
+
+        $activePatrol = Patrol::where('ranger_id', $user->id)
+            ->where('status', PatrolStatus::InProgress)
+            ->first();
+
+        if ($activePatrol) {
+            $validated['patrol_id'] = $activePatrol->id;
+        }
+    }
+
     public function show(Request $request, Incident $incident): View
     {
         $incident->load(['caseStatus', 'patrol']);
@@ -94,13 +111,7 @@ class IncidentController extends Controller
         $isReporter = $incident->reporter_id === $rangerId;
         $isAssigned = $incident->assignments()->where('ranger_id', $rangerId)->exists();
 
-        if ($request->routeIs('ranger.cases.show')) {
-            abort_unless($request->user()->isRanger() && $isAssigned, 403);
-        } else {
-            abort_unless($isReporter || ($incident->caseStatus->name !== 'Rejected' && (
-                $incident->patrol?->ranger_id === $rangerId || $isAssigned
-            )), 404);
-        }
+        $this->authorizeIncidentAccess($request, $incident, $isReporter, $isAssigned, $rangerId);
 
         $incident->load([
             'incidentType',
@@ -117,21 +128,42 @@ class IncidentController extends Controller
         ]);
 
         $statuses = CaseStatus::orderBy('sequence')->get();
-        $currentStatus = $incident->caseStatus;
-        $allowedHandlingStatuses = collect();
-        if (in_array($currentStatus->name, ['Investigation/Response', 'Monitoring'], true)) {
-            $allowedHandlingStatuses->push($currentStatus);
-            $nextStatus = $statuses
-                ->where('is_terminal', false)
-                ->where('sequence', '>', $currentStatus->sequence)
-                ->sortBy('sequence')
-                ->first();
-            if ($nextStatus) {
-                $allowedHandlingStatuses->push($nextStatus);
-            }
-        }
+        $allowedHandlingStatuses = $this->resolveAllowedHandlingStatuses($incident->caseStatus, $statuses);
 
         return view('ranger.incidents.show', compact('incident', 'statuses', 'allowedHandlingStatuses', 'isAssigned'));
+    }
+
+    private function authorizeIncidentAccess(Request $request, Incident $incident, bool $isReporter, bool $isAssigned, int $rangerId): void
+    {
+        if ($request->routeIs('ranger.cases.show')) {
+            abort_unless($request->user()->isRanger() && $isAssigned, 403);
+        } else {
+            abort_unless($isReporter || ($incident->caseStatus->name !== 'Rejected' && (
+                $incident->patrol?->ranger_id === $rangerId || $isAssigned
+            )), 404);
+        }
+    }
+
+    private function resolveAllowedHandlingStatuses($currentStatus, $statuses)
+    {
+        $allowedHandlingStatuses = collect();
+
+        if (!in_array($currentStatus->name, ['Investigation/Response', 'Monitoring'], true)) {
+            return $allowedHandlingStatuses;
+        }
+
+        $allowedHandlingStatuses->push($currentStatus);
+        $nextStatus = $statuses
+            ->where('is_terminal', false)
+            ->where('sequence', '>', $currentStatus->sequence)
+            ->sortBy('sequence')
+            ->first();
+
+        if ($nextStatus) {
+            $allowedHandlingStatuses->push($nextStatus);
+        }
+
+        return $allowedHandlingStatuses;
     }
 
     public function startVerification(

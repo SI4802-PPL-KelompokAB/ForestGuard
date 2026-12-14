@@ -25,21 +25,36 @@ class PatrolController extends Controller
             ->withCount(['patrolCheckpoints', 'tracks', 'observations']);
 
         return view('ranger.patrols.index', [
-            'patrols' => (clone $baseQuery)
-                ->orderByRaw('CASE WHEN status = ? THEN 0 WHEN status = ? THEN 1 ELSE 2 END', [PatrolStatus::InProgress->value, PatrolStatus::Assigned->value])
-                ->orderByRaw('CASE WHEN status = ? THEN scheduled_at END ASC', [PatrolStatus::Assigned->value])
-                ->orderByDesc('ended_at')->orderBy('id')->paginate(15),
-            'assignedPatrols' => (clone $baseQuery)
-                ->whereIn('status', [PatrolStatus::InProgress->value, PatrolStatus::Assigned->value])
-                ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [PatrolStatus::InProgress->value])
-                ->orderBy('scheduled_at')->orderBy('id')->get(),
-            'completedPatrols' => (clone $baseQuery)
-                ->where('status', PatrolStatus::Completed->value)
-                ->orderByDesc('ended_at')->orderBy('id')
-                ->paginate(12, ['*'], 'history_page')
-                ->withQueryString(),
+            'patrols' => $this->buildPaginatedPatrols($baseQuery),
+            'assignedPatrols' => $this->buildAssignedPatrols($baseQuery),
+            'completedPatrols' => $this->buildCompletedPatrols($baseQuery),
             'activePatrol' => $this->activePatrol($request->user()),
         ]);
+    }
+
+    private function buildPaginatedPatrols($baseQuery)
+    {
+        return (clone $baseQuery)
+            ->orderByRaw('CASE WHEN status = ? THEN 0 WHEN status = ? THEN 1 ELSE 2 END', [PatrolStatus::InProgress->value, PatrolStatus::Assigned->value])
+            ->orderByRaw('CASE WHEN status = ? THEN scheduled_at END ASC', [PatrolStatus::Assigned->value])
+            ->orderByDesc('ended_at')->orderBy('id')->paginate(15);
+    }
+
+    private function buildAssignedPatrols($baseQuery)
+    {
+        return (clone $baseQuery)
+            ->whereIn('status', [PatrolStatus::InProgress->value, PatrolStatus::Assigned->value])
+            ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [PatrolStatus::InProgress->value])
+            ->orderBy('scheduled_at')->orderBy('id')->get();
+    }
+
+    private function buildCompletedPatrols($baseQuery)
+    {
+        return (clone $baseQuery)
+            ->where('status', PatrolStatus::Completed->value)
+            ->orderByDesc('ended_at')->orderBy('id')
+            ->paginate(12, ['*'], 'history_page')
+            ->withQueryString();
     }
 
     public function show(Request $request, int $patrol): Response|JsonResponse
@@ -69,6 +84,22 @@ class PatrolController extends Controller
 
     public function recordTrack(Request $request, int $patrol, RecordPatrolTrack $recordPatrolTrack): JsonResponse
     {
+        $points = $this->resolveTrackPoints($request);
+
+        try {
+            $tracks = $recordPatrolTrack->handle($request->user(), $patrol, $points);
+            $patrolModel = $request->user()->patrols()->findOrFail($patrol);
+
+            return $this->buildTrackRecordedResponse($patrolModel, $tracks);
+        } catch (PatrolConflict $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 409)->header('Cache-Control', 'no-store');
+        }
+    }
+
+    private function resolveTrackPoints(Request $request): array
+    {
         if ($request->has('tracks')) {
             $validated = $request->validate([
                 'tracks' => ['required', 'array', 'min:1'],
@@ -77,32 +108,26 @@ class PatrolController extends Controller
                 'tracks.*.longitude' => ['required', 'numeric', 'between:-180,180'],
                 'tracks.*.recorded_at' => ['nullable', 'date'],
             ]);
-            $points = $validated['tracks'];
-        } else {
-            $validated = $request->validate([
-                'client_uuid' => ['required', 'uuid'],
-                'latitude' => ['required', 'numeric', 'between:-90,90'],
-                'longitude' => ['required', 'numeric', 'between:-180,180'],
-                'recorded_at' => ['nullable', 'date'],
-            ]);
-            $points = [$validated];
+            return $validated['tracks'];
         }
 
-        try {
-            $tracks = $recordPatrolTrack->handle($request->user(), $patrol, $points);
-            $patrolModel = $request->user()->patrols()->findOrFail($patrol);
+        $validated = $request->validate([
+            'client_uuid' => ['required', 'uuid'],
+            'latitude' => ['required', 'numeric', 'between:-90,90'],
+            'longitude' => ['required', 'numeric', 'between:-180,180'],
+            'recorded_at' => ['nullable', 'date'],
+        ]);
+        return [$validated];
+    }
 
-            return response()->json([
-                'message' => 'Titik rute berhasil dicatat.',
-                'total_distance_km' => $patrolModel->total_distance_km,
-                'tracks_count' => $patrolModel->tracks()->count(),
-                'recorded_tracks' => $tracks,
-            ], 201)->header('Cache-Control', 'no-store');
-        } catch (PatrolConflict $exception) {
-            return response()->json([
-                'message' => $exception->getMessage(),
-            ], 409)->header('Cache-Control', 'no-store');
-        }
+    private function buildTrackRecordedResponse($patrolModel, $tracks): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Titik rute berhasil dicatat.',
+            'total_distance_km' => $patrolModel->total_distance_km,
+            'tracks_count' => $patrolModel->tracks()->count(),
+            'recorded_tracks' => $tracks,
+        ], 201)->header('Cache-Control', 'no-store');
     }
 
     public function tracks(Request $request, int $patrol): JsonResponse
@@ -122,28 +147,57 @@ class PatrolController extends Controller
         try {
             $patrol = $transitionPatrol->handle($request->user(), $patrolId, $target);
         } catch (PatrolConflict $exception) {
-            $patrol = $request->user()->patrols()->with(['forestArea', 'ranger', 'creator', 'patrolCheckpoints.checkpoint', 'observations.evidences'])->findOrFail($patrolId);
-            $active = $this->activePatrol($request->user());
-            if ($request->expectsJson()) {
-                return response()->json(['message' => $exception->getMessage(), 'patrol' => $patrol->executionState(), 'active_patrol_id' => $active?->id], 409)->header('Cache-Control', 'no-store');
-            }
-
-            return response()->view('patrols.show', ['patrol' => $patrol, 'activePatrol' => $active, 'conflictMessage' => $exception->getMessage()], 409)->header('Cache-Control', 'no-store');
+            return $this->handlePatrolConflict($request, $patrolId, $exception);
         } catch (QueryException $exception) {
-            report($exception);
-            $message = 'Perubahan belum dapat dikonfirmasi. Periksa kembali status patroli setelah koneksi tersedia.';
-            if ($request->expectsJson()) {
-                return response()->json(['message' => $message], 500);
-            }
-
-            return redirect()->route('ranger.patrols.show', $patrolId)->with('warning', $message);
+            return $this->handleQueryException($request, $patrolId, $exception);
         }
 
+        return $this->buildTransitionResponse($request, $patrol, $target);
+    }
+
+    private function handlePatrolConflict(Request $request, int $patrolId, PatrolConflict $exception): RedirectResponse|JsonResponse|Response
+    {
+        $patrol = $request->user()->patrols()->with(['forestArea', 'ranger', 'creator', 'patrolCheckpoints.checkpoint', 'observations.evidences'])->findOrFail($patrolId);
+        $active = $this->activePatrol($request->user());
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'patrol' => $patrol->executionState(),
+                'active_patrol_id' => $active?->id
+            ], 409)->header('Cache-Control', 'no-store');
+        }
+
+        return response()->view('patrols.show', [
+            'patrol' => $patrol,
+            'activePatrol' => $active,
+            'conflictMessage' => $exception->getMessage()
+        ], 409)->header('Cache-Control', 'no-store');
+    }
+
+    private function handleQueryException(Request $request, int $patrolId, QueryException $exception): RedirectResponse|JsonResponse
+    {
+        report($exception);
+        $message = 'Perubahan belum dapat dikonfirmasi. Periksa kembali status patroli setelah koneksi tersedia.';
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => $message], 500);
+        }
+
+        return redirect()->route('ranger.patrols.show', $patrolId)->with('warning', $message);
+    }
+
+    private function buildTransitionResponse(Request $request, $patrol, PatrolStatus $target): RedirectResponse|JsonResponse
+    {
         if ($request->expectsJson()) {
             return response()->json(['patrol' => $patrol->executionState()])->header('Cache-Control', 'no-store');
         }
 
-        return redirect()->route('ranger.patrols.show', $patrol)->with('status', $target === PatrolStatus::InProgress ? 'Patroli berhasil dimulai.' : 'Patroli berhasil diselesaikan.');
+        $statusMessage = $target === PatrolStatus::InProgress
+            ? 'Patroli berhasil dimulai.'
+            : 'Patroli berhasil diselesaikan.';
+
+        return redirect()->route('ranger.patrols.show', $patrol)->with('status', $statusMessage);
     }
 
     private function activePatrol(User $ranger): ?Patrol

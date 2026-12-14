@@ -71,45 +71,31 @@ abstract class DuskTestCase extends BaseTestCase
         Browser::$waitSeconds = 15;
         Browser::$supportsRemoteLogs = [];
 
-        Browser::macro('loginAsAdmin', function () {
+        static::registerLoginMacro('loginAsAdmin', 'admin@forestguard.test', 'admin.dashboard');
+        static::registerLoginMacro('loginAsRanger', 'ranger1@forestguard.test', 'ranger.home');
+        static::registerLoginMacro('loginAsCitizen', 'citizen1@forestguard.test', 'citizen.home');
+        static::registerSlowMacro();
+        static::registerVisualMacros();
+    }
+
+    private static function registerLoginMacro(string $macroName, string $email, string $targetRoute): void
+    {
+        Browser::macro($macroName, function () use ($email, $targetRoute) {
             /** @var Browser $this */
             $this->logout();
             $this->driver->manage()->deleteAllCookies();
 
             return $this->visit('/login')
                 ->waitFor('input#email')
-                ->type('email', 'admin@forestguard.test')
+                ->type('email', $email)
                 ->type('password', UserSeeder::DEV_PASSWORD)
                 ->press('Masuk')
-                ->waitForRoute('admin.dashboard');
+                ->waitForRoute($targetRoute);
         });
+    }
 
-        Browser::macro('loginAsRanger', function () {
-            /** @var Browser $this */
-            $this->logout();
-            $this->driver->manage()->deleteAllCookies();
-
-            return $this->visit('/login')
-                ->waitFor('input#email')
-                ->type('email', 'ranger1@forestguard.test')
-                ->type('password', UserSeeder::DEV_PASSWORD)
-                ->press('Masuk')
-                ->waitForRoute('ranger.home');
-        });
-
-        Browser::macro('loginAsCitizen', function () {
-            /** @var Browser $this */
-            $this->logout();
-            $this->driver->manage()->deleteAllCookies();
-
-            return $this->visit('/login')
-                ->waitFor('input#email')
-                ->type('email', 'citizen1@forestguard.test')
-                ->type('password', UserSeeder::DEV_PASSWORD)
-                ->press('Masuk')
-                ->waitForRoute('citizen.home');
-        });
-
+    private static function registerSlowMacro(): void
+    {
         Browser::macro('slow', function (?int $ms = null) {
             /** @var Browser $this */
             $enabled = env('DUSK_SLOW_MODE') ?? $_ENV['DUSK_SLOW_MODE'] ?? $_SERVER['DUSK_SLOW_MODE'] ?? true;
@@ -120,42 +106,32 @@ abstract class DuskTestCase extends BaseTestCase
 
             return $this;
         });
+    }
 
-        Browser::macro('stepNotice', function (string $text, ?int $ms = 2500) {
+    private static function registerVisualMacros(): void
+    {
+        static::registerStepNoticeMacro();
+        static::registerHighlightMacro();
+    }
+
+    private static function registerStepNoticeMacro(): void
+    {
+        $bannerHtml = self::getBannerElementScript();
+        
+        Browser::macro('stepNotice', function (string $text, ?int $ms = 2500) use ($bannerHtml) {
             /** @var Browser $this */
             $escaped = json_encode($text);
-            $this->script("
-                let banner = document.getElementById('dusk-step-banner');
-                if (!banner) {
-                    banner = document.createElement('div');
-                    banner.id = 'dusk-step-banner';
-                    banner.style.position = 'fixed';
-                    banner.style.bottom = '28px';
-                    banner.style.left = '50%';
-                    banner.style.transform = 'translateX(-50%)';
-                    banner.style.backgroundColor = '#0f172a';
-                    banner.style.color = '#38bdf8';
-                    banner.style.padding = '12px 24px';
-                    banner.style.borderRadius = '9999px';
-                    banner.style.boxShadow = '0 10px 30px rgba(0,0,0,0.6)';
-                    banner.style.fontFamily = 'system-ui, -apple-system, sans-serif';
-                    banner.style.fontSize = '14px';
-                    banner.style.fontWeight = '600';
-                    banner.style.zIndex = '9999999';
-                    banner.style.border = '2px solid #0284c7';
-                    banner.style.display = 'flex';
-                    banner.style.alignItems = 'center';
-                    banner.style.gap = '10px';
-                    banner.style.transition = 'all 0.3s ease';
-                    document.body.appendChild(banner);
-                }
+            $this->script("{$bannerHtml}
                 banner.innerHTML = '<span style=\"width:10px;height:10px;background:#22c55e;border-radius:50%;display:inline-block;box-shadow:0 0 10px #22c55e;\"></span> ' + {$escaped};
             ");
             $this->pause($ms);
 
             return $this;
         });
+    }
 
+    private static function registerHighlightMacro(): void
+    {
         Browser::macro('highlight', function (string $selector, ?int $ms = 1500) {
             /** @var Browser $this */
             $escaped = json_encode($selector);
@@ -178,6 +154,36 @@ abstract class DuskTestCase extends BaseTestCase
 
             return $this;
         });
+    }
+
+    private static function getBannerElementScript(): string
+    {
+        return "
+            let banner = document.getElementById('dusk-step-banner');
+            if (!banner) {
+                banner = document.createElement('div');
+                banner.id = 'dusk-step-banner';
+                banner.style.position = 'fixed';
+                banner.style.bottom = '28px';
+                banner.style.left = '50%';
+                banner.style.transform = 'translateX(-50%)';
+                banner.style.backgroundColor = '#0f172a';
+                banner.style.color = '#38bdf8';
+                banner.style.padding = '12px 24px';
+                banner.style.borderRadius = '9999px';
+                banner.style.boxShadow = '0 10px 30px rgba(0,0,0,0.6)';
+                banner.style.fontFamily = 'system-ui, -apple-system, sans-serif';
+                banner.style.fontSize = '14px';
+                banner.style.fontWeight = '600';
+                banner.style.zIndex = '9999999';
+                banner.style.border = '2px solid #0284c7';
+                banner.style.display = 'flex';
+                banner.style.alignItems = 'center';
+                banner.style.gap = '10px';
+                banner.style.transition = 'all 0.3s ease';
+                document.body.appendChild(banner);
+            }
+        ";
     }
 
     public function slow(Browser $browser, ?int $ms = null): Browser
@@ -271,6 +277,19 @@ abstract class DuskTestCase extends BaseTestCase
      */
     protected function driver(): RemoteWebDriver
     {
+        $options = $this->buildChromeOptions();
+        $capabilities = $this->buildCapabilities($options);
+        $driver = $this->createDriverInstance($capabilities);
+
+        if (filter_var(env('DUSK_SLOW_MODE', false), FILTER_VALIDATE_BOOLEAN)) {
+            $this->enableSlowModeExecutor($driver);
+        }
+
+        return $driver;
+    }
+
+    private function buildChromeOptions(): ChromeOptions
+    {
         $options = (new ChromeOptions)->addArguments(collect([
             '--no-sandbox',
             '--disable-dev-shm-usage',
@@ -288,46 +307,56 @@ abstract class DuskTestCase extends BaseTestCase
             'profile.default_content_setting_values.geolocation' => 1,
         ]);
 
+        return $options;
+    }
+
+    private function buildCapabilities(ChromeOptions $options): DesiredCapabilities
+    {
         $capabilities = DesiredCapabilities::chrome()->setCapability(
-            ChromeOptions::CAPABILITY, $options
+            ChromeOptions::CAPABILITY,
+            $options
         );
         $capabilities->setCapability('goog:loggingPrefs', ['browser' => 'ALL']);
 
-        $driver = RemoteWebDriver::create(
+        return $capabilities;
+    }
+
+    private function createDriverInstance(DesiredCapabilities $capabilities): RemoteWebDriver
+    {
+        return RemoteWebDriver::create(
             $_ENV['DUSK_DRIVER_URL'] ?? env('DUSK_DRIVER_URL') ?? 'http://localhost:9515',
             $capabilities
         );
+    }
 
-        if (filter_var(env('DUSK_SLOW_MODE', false), FILTER_VALIDATE_BOOLEAN)) {
-            $delayMilliseconds = max(0, min(10000, (int) env('DUSK_SLOW_MS', 5000)));
+    private function enableSlowModeExecutor(RemoteWebDriver $driver): void
+    {
+        $delayMilliseconds = max(0, min(10000, (int) env('DUSK_SLOW_MS', 5000)));
 
-            $driver->setCommandExecutor(new class($driver->getCommandExecutor(), $delayMilliseconds) implements WebDriverCommandExecutor
+        $driver->setCommandExecutor(new class($driver->getCommandExecutor(), $delayMilliseconds) implements WebDriverCommandExecutor
+        {
+            public function __construct(
+                private WebDriverCommandExecutor $executor,
+                private int $delayMilliseconds,
+            ) {}
+
+            public function execute(WebDriverCommand $command): WebDriverResponse
             {
-                public function __construct(
-                    private WebDriverCommandExecutor $executor,
-                    private int $delayMilliseconds,
-                ) {}
-
-                public function execute(WebDriverCommand $command): WebDriverResponse
-                {
-                    if (in_array($command->getName(), [
-                        DriverCommand::GET,
-                        DriverCommand::CLICK_ELEMENT,
-                        DriverCommand::SEND_KEYS_TO_ELEMENT,
-                        DriverCommand::SEND_KEYS_TO_ACTIVE_ELEMENT,
-                        DriverCommand::SUBMIT_ELEMENT,
-                        DriverCommand::CLICK,
-                        DriverCommand::DOUBLE_CLICK,
-                        DriverCommand::ACTIONS,
-                    ], true)) {
-                        usleep($this->delayMilliseconds * 1000);
-                    }
-
-                    return $this->executor->execute($command);
+                if (in_array($command->getName(), [
+                    DriverCommand::GET,
+                    DriverCommand::CLICK_ELEMENT,
+                    DriverCommand::SEND_KEYS_TO_ELEMENT,
+                    DriverCommand::SEND_KEYS_TO_ACTIVE_ELEMENT,
+                    DriverCommand::SUBMIT_ELEMENT,
+                    DriverCommand::CLICK,
+                    DriverCommand::DOUBLE_CLICK,
+                    DriverCommand::ACTIONS,
+                ], true)) {
+                    usleep($this->delayMilliseconds * 1000);
                 }
-            });
-        }
 
-        return $driver;
+                return $this->executor->execute($command);
+            }
+        });
     }
 }

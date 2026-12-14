@@ -68,57 +68,84 @@ class IncidentReportPdf
 
     private function pageContent(array $rows, array $filters, int $reportCount): string
     {
-        $content = $this->fillRectangle(0, 0, self::PAGE_WIDTH, self::PAGE_HEIGHT, [0.97, 0.98, 0.98]);
-        $content .= $this->fillRectangle(0, 535, self::PAGE_WIDTH, 60, [0.06, 0.24, 0.13]);
-        $content .= $this->text('FORESTGUARD', 36, 565, 20, [1, 1, 1]);
-        $content .= $this->text('LAPORAN INSIDEN', 36, 545, 11, [0.84, 0.94, 0.87]);
-        $content .= $this->text('Dicetak: '.now()->format('d/m/Y H:i'), 650, 565, 8, [0.9, 0.96, 0.92]);
-        $content .= $this->fillRectangle(36, 470, 770, 42, [1, 1, 1]);
-        $content .= $this->strokeRectangle(36, 470, 770, 42, [0.82, 0.86, 0.84]);
-        $content .= $this->text('RINGKASAN', 50, 493, 9, [0.06, 0.24, 0.13]);
-        $content .= $this->text('Jumlah laporan: '.$reportCount, 50, 478, 10, [0.15, 0.18, 0.17]);
-        $content .= $this->text('Filter: '.$this->filterSummary($filters), 260, 478, 8, [0.28, 0.32, 0.3]);
+        return $this->renderPageHeader()
+            .$this->renderSummaryBox($filters, $reportCount)
+            .$this->renderTable($rows)
+            .$this->text('Dokumen ini dibuat secara otomatis oleh ForestGuard.', 36, 28, 7.5, [0.4, 0.44, 0.42]);
+    }
 
+    private function renderPageHeader(): string
+    {
+        return $this->fillRectangle(0, 0, self::PAGE_WIDTH, self::PAGE_HEIGHT, [0.97, 0.98, 0.98])
+            .$this->fillRectangle(0, 535, self::PAGE_WIDTH, 60, [0.06, 0.24, 0.13])
+            .$this->text('FORESTGUARD', 36, 565, 20, [1, 1, 1])
+            .$this->text('LAPORAN INSIDEN', 36, 545, 11, [0.84, 0.94, 0.87])
+            .$this->text('Dicetak: '.now()->format('d/m/Y H:i'), 650, 565, 8, [0.9, 0.96, 0.92]);
+    }
+
+    private function renderSummaryBox(array $filters, int $reportCount): string
+    {
+        return $this->fillRectangle(36, 470, 770, 42, [1, 1, 1])
+            .$this->strokeRectangle(36, 470, 770, 42, [0.82, 0.86, 0.84])
+            .$this->text('RINGKASAN', 50, 493, 9, [0.06, 0.24, 0.13])
+            .$this->text('Jumlah laporan: '.$reportCount, 50, 478, 10, [0.15, 0.18, 0.17])
+            .$this->text('Filter: '.$this->filterSummary($filters), 260, 478, 8, [0.28, 0.32, 0.3]);
+    }
+
+    private function renderTable(array $rows): string
+    {
         $columns = [['Kode', 90], ['Tanggal', 80], ['Jenis Insiden', 110], ['Kawasan Hutan', 120], ['Pelapor', 80], ['Status', 80], ['Deskripsi', 210]];
         $tableTop = 448;
         $headerHeight = 28;
+        $content = '';
         $x = 36;
+
         foreach ($columns as [$label, $width]) {
             $content .= $this->fillRectangle($x, $tableTop - $headerHeight, $width, $headerHeight, [0.09, 0.4, 0.23]);
             $content .= $this->strokeRectangle($x, $tableTop - $headerHeight, $width, $headerHeight, [0.75, 0.82, 0.78]);
             $content .= $this->text($label, $x + 7, $tableTop - 18, 8, [1, 1, 1]);
             $x += $width;
         }
-        foreach ($rows as $rowIndex => $row) {
-            $rowHeight = $this->rowHeight($row);
-            $y = $tableTop - $headerHeight - $this->rowsHeight(array_slice($rows, 0, $rowIndex + 1));
-            $x = 36;
-            foreach ($columns as $columnIndex => [, $width]) {
-                $background = $rowIndex % 2 === 0 ? [1, 1, 1] : [0.95, 0.97, 0.96];
-                $content .= $this->fillRectangle($x, $y, $width, $rowHeight, $background);
-                $content .= $this->strokeRectangle($x, $y, $width, $rowHeight, [0.84, 0.87, 0.85]);
-                $lines = $this->wrapCell($row[$columnIndex], $columnIndex);
-                foreach ($lines as $lineIndex => $line) {
-                    $content .= $this->text(
-                        $line,
-                        $x + 7,
-                        $y + $rowHeight - 12 - ($lineIndex * 9),
-                        7.5,
-                        [0.12, 0.15, 0.13],
-                    );
-                }
-                $x += $width;
-            }
-        }
+
         if ($rows === []) {
             $rowHeight = 27;
             $y = $tableTop - $headerHeight - $rowHeight;
-            $content .= $this->fillRectangle(36, $y, 750, $rowHeight, [1, 1, 1]);
-            $content .= $this->strokeRectangle(36, $y, 750, $rowHeight, [0.84, 0.87, 0.85]);
-            $content .= $this->text('Tidak ada laporan sesuai filter.', 50, $y + 10, 8, [0.35, 0.38, 0.36]);
+
+            return $content
+                .$this->fillRectangle(36, $y, 750, $rowHeight, [1, 1, 1])
+                .$this->strokeRectangle(36, $y, 750, $rowHeight, [0.84, 0.87, 0.85])
+                .$this->text('Tidak ada laporan sesuai filter.', 50, $y + 10, 8, [0.35, 0.38, 0.36]);
         }
 
-        return $content.$this->text('Dokumen ini dibuat secara otomatis oleh ForestGuard.', 36, 28, 7.5, [0.4, 0.44, 0.42]);
+        foreach ($rows as $rowIndex => $row) {
+            $rowHeight = $this->rowHeight($row);
+            $y = $tableTop - $headerHeight - $this->rowsHeight(array_slice($rows, 0, $rowIndex + 1));
+            $content .= $this->renderTableRow($columns, $row, $rowIndex, $y, $rowHeight);
+        }
+
+        return $content;
+    }
+
+    /**
+     * @param  array<int, array{0: string, 1: int}>  $columns
+     * @param  array<int, string>  $row
+     */
+    private function renderTableRow(array $columns, array $row, int $rowIndex, float $y, float $rowHeight): string
+    {
+        $content = '';
+        $x = 36;
+        $background = $rowIndex % 2 === 0 ? [1, 1, 1] : [0.95, 0.97, 0.96];
+
+        foreach ($columns as $columnIndex => [, $width]) {
+            $content .= $this->fillRectangle($x, $y, $width, $rowHeight, $background);
+            $content .= $this->strokeRectangle($x, $y, $width, $rowHeight, [0.84, 0.87, 0.85]);
+            foreach ($this->wrapCell($row[$columnIndex], $columnIndex) as $lineIndex => $line) {
+                $content .= $this->text($line, $x + 7, $y + $rowHeight - 12 - ($lineIndex * 9), 7.5, [0.12, 0.15, 0.13]);
+            }
+            $x += $width;
+        }
+
+        return $content;
     }
 
     /**

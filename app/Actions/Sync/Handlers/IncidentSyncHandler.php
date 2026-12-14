@@ -29,45 +29,16 @@ class IncidentSyncHandler implements SyncEntityHandler
         array $payload,
         ?UploadedFile $photo = null,
     ): SyncResult {
-        $existing = Incident::query()->where('client_uuid', $clientUuid)->first();
-        if ($existing) {
-            if ((int) $existing->reporter_id !== (int) $ranger->id) {
-                return SyncResult::failed('Anda tidak memiliki izin mengakses laporan milik pengguna lain.', 403, false);
-            }
-
-            return SyncResult::duplicate($existing->id, 'Laporan insiden sudah pernah disinkronkan.', [
-                'code' => $existing->code,
-                'reported_at' => $existing->created_at?->toISOString(),
-                'occurred_at' => $existing->occurred_at?->toISOString(),
-                'status' => 'Reported',
-            ]);
+        $duplicateResult = $this->checkDuplicateIncident($ranger, $clientUuid);
+        if ($duplicateResult !== null) {
+            return $duplicateResult;
         }
 
-        $patrol = null;
-        if (! empty($payload['source_observation_uuid']) && is_string($payload['source_observation_uuid'])) {
-            $sourceObs = Observation::query()->where('client_uuid', $payload['source_observation_uuid'])->first();
-            if (! $sourceObs) {
-                return SyncResult::parentMissing('Observasi sumber belum tersinkronisasi di server.');
-            }
-            $patrol = $sourceObs->patrol;
-            if ($patrol && (int) $patrol->ranger_id !== (int) $ranger->id) {
-                return SyncResult::failed('Anda tidak memiliki izin menautkan observasi milik Ranger lain.', 403, false);
-            }
-            $payload['patrol_id'] = $patrol?->id;
+        $linkResult = $this->resolveLinkedPatrol($ranger, $payload);
+        if ($linkResult instanceof SyncResult) {
+            return $linkResult;
         }
-
-        if (! $patrol && (! empty($payload['patrol_id']) || ! empty($payload['patrol_client_uuid']))) {
-            $patrol = $this->resolvePatrol($payload);
-            if (! $patrol && ! empty($payload['patrol_client_uuid'])) {
-                return SyncResult::parentMissing('Patroli terkait laporan belum tersedia di server.');
-            }
-            if ($patrol && (int) $patrol->ranger_id !== (int) $ranger->id) {
-                return SyncResult::failed('Anda tidak memiliki izin menautkan laporan ke patroli milik Ranger lain.', 403, false);
-            }
-            if ($patrol) {
-                $payload['patrol_id'] = $patrol->id;
-            }
-        }
+        $payload = $linkResult;
 
         $data = $payload;
         $data['client_uuid'] = $clientUuid;
@@ -84,10 +55,7 @@ class IncidentSyncHandler implements SyncEntityHandler
             ]);
         }
 
-        /** @var UploadedFile $validatedPhoto */
-        $validatedPhoto = $photo;
-
-        $incident = $this->storeIncidentReport->handle($ranger, $validator->validated(), $validatedPhoto);
+        $incident = $this->storeIncidentReport->handle($ranger, $validator->validated(), $photo);
 
         DB::afterCommit(static function () use ($incident): void {
             ClusterIncidentsJob::dispatch([$incident->id]);
@@ -99,6 +67,61 @@ class IncidentSyncHandler implements SyncEntityHandler
             'occurred_at' => $incident->occurred_at?->toISOString(),
             'status' => $incident->caseStatus?->name ?? 'Reported',
         ]);
+    }
+
+    private function checkDuplicateIncident(User $ranger, string $clientUuid): ?SyncResult
+    {
+        $existing = Incident::query()->where('client_uuid', $clientUuid)->first();
+        if (! $existing) {
+            return null;
+        }
+
+        if ((int) $existing->reporter_id !== (int) $ranger->id) {
+            return SyncResult::failed('Anda tidak memiliki izin mengakses laporan milik pengguna lain.', 403, false);
+        }
+
+        return SyncResult::duplicate($existing->id, 'Laporan insiden sudah pernah disinkronkan.', [
+            'code' => $existing->code,
+            'reported_at' => $existing->created_at?->toISOString(),
+            'occurred_at' => $existing->occurred_at?->toISOString(),
+            'status' => 'Reported',
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>|SyncResult
+     */
+    private function resolveLinkedPatrol(User $ranger, array $payload): array|SyncResult
+    {
+        if (! empty($payload['source_observation_uuid']) && is_string($payload['source_observation_uuid'])) {
+            $sourceObs = Observation::query()->where('client_uuid', $payload['source_observation_uuid'])->first();
+            if (! $sourceObs) {
+                return SyncResult::parentMissing('Observasi sumber belum tersinkronisasi di server.');
+            }
+            $patrol = $sourceObs->patrol;
+            if ($patrol && (int) $patrol->ranger_id !== (int) $ranger->id) {
+                return SyncResult::failed('Anda tidak memiliki izin menautkan observasi milik Ranger lain.', 403, false);
+            }
+            $payload['patrol_id'] = $patrol?->id;
+
+            return $payload;
+        }
+
+        if (! empty($payload['patrol_id']) || ! empty($payload['patrol_client_uuid'])) {
+            $patrol = $this->resolvePatrol($payload);
+            if (! $patrol && ! empty($payload['patrol_client_uuid'])) {
+                return SyncResult::parentMissing('Patroli terkait laporan belum tersedia di server.');
+            }
+            if ($patrol && (int) $patrol->ranger_id !== (int) $ranger->id) {
+                return SyncResult::failed('Anda tidak memiliki izin menautkan laporan ke patroli milik Ranger lain.', 403, false);
+            }
+            if ($patrol) {
+                $payload['patrol_id'] = $patrol->id;
+            }
+        }
+
+        return $payload;
     }
 
     /** @param array<string, mixed> $payload */

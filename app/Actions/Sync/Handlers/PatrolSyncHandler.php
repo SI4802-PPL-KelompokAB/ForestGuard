@@ -44,64 +44,77 @@ class PatrolSyncHandler implements SyncEntityHandler
 
             $locked = Patrol::query()->whereKey($patrol->id)->lockForUpdate()->firstOrFail();
 
-            if ($target === PatrolStatus::InProgress) {
-                if ($locked->status === PatrolStatus::InProgress) {
-                    return SyncResult::duplicate($locked->id, 'Patroli sudah berstatus Berlangsung.', ['status' => $locked->status->value]);
-                }
-                if ($locked->status === PatrolStatus::Completed) {
-                    return SyncResult::duplicate($locked->id, 'Patroli sudah selesai sebelumnya.', ['status' => $locked->status->value]);
-                }
-
-                $otherActive = Patrol::query()
-                    ->where('ranger_id', $lockedRanger->id)
-                    ->where('status', PatrolStatus::InProgress)
-                    ->whereKeyNot($locked->id)
-                    ->lockForUpdate()
-                    ->first();
-                if ($otherActive) {
-                    return SyncResult::failed(
-                        "Selesaikan patroli yang sedang berlangsung ({$otherActive->code}) sebelum memulai tugas lain.",
-                        409,
-                        false,
-                    );
-                }
-
-                $startedAt = $this->parseTimestamp($payload['started_at'] ?? null) ?? now('UTC');
-                $locked->status = PatrolStatus::InProgress;
-                $locked->started_at = $startedAt;
-                $locked->ended_at = null;
-                $locked->save();
-
-                return SyncResult::synced($locked->id, 'Status mulai patroli berhasil disinkronkan.', [
-                    'status' => $locked->status->value,
-                    'started_at' => $locked->started_at?->toISOString(),
-                ]);
-            }
-
-            // Target: Completed
-            if ($locked->status === PatrolStatus::Completed) {
-                return SyncResult::duplicate($locked->id, 'Patroli sudah berstatus Selesai.', ['status' => $locked->status->value]);
-            }
-
-            if ($locked->status === PatrolStatus::Assigned) {
-                $locked->started_at = $this->parseTimestamp($payload['started_at'] ?? null) ?? now('UTC');
-            }
-
-            $endedAt = $this->parseTimestamp($payload['ended_at'] ?? null) ?? now('UTC');
-            if ($locked->started_at && $endedAt->lessThan($locked->started_at)) {
-                $endedAt = now('UTC');
-            }
-
-            $locked->status = PatrolStatus::Completed;
-            $locked->ended_at = $endedAt;
-            $locked->save();
-
-            return SyncResult::synced($locked->id, 'Status selesai patroli berhasil disinkronkan.', [
-                'status' => $locked->status->value,
-                'started_at' => $locked->started_at?->toISOString(),
-                'ended_at' => $locked->ended_at?->toISOString(),
-            ]);
+            return $target === PatrolStatus::InProgress
+                ? $this->transitionToInProgress($lockedRanger, $locked, $payload)
+                : $this->transitionToCompleted($locked, $payload);
         }, 3);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function transitionToInProgress(User $lockedRanger, Patrol $locked, array $payload): SyncResult
+    {
+        if ($locked->status === PatrolStatus::InProgress) {
+            return SyncResult::duplicate($locked->id, 'Patroli sudah berstatus Berlangsung.', ['status' => $locked->status->value]);
+        }
+        if ($locked->status === PatrolStatus::Completed) {
+            return SyncResult::duplicate($locked->id, 'Patroli sudah selesai sebelumnya.', ['status' => $locked->status->value]);
+        }
+
+        $otherActive = Patrol::query()
+            ->where('ranger_id', $lockedRanger->id)
+            ->where('status', PatrolStatus::InProgress)
+            ->whereKeyNot($locked->id)
+            ->lockForUpdate()
+            ->first();
+
+        if ($otherActive) {
+            return SyncResult::failed(
+                "Selesaikan patroli yang sedang berlangsung ({$otherActive->code}) sebelum memulai tugas lain.",
+                409,
+                false,
+            );
+        }
+
+        $locked->status = PatrolStatus::InProgress;
+        $locked->started_at = $this->parseTimestamp($payload['started_at'] ?? null) ?? now('UTC');
+        $locked->ended_at = null;
+        $locked->save();
+
+        return SyncResult::synced($locked->id, 'Status mulai patroli berhasil disinkronkan.', [
+            'status' => $locked->status->value,
+            'started_at' => $locked->started_at?->toISOString(),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function transitionToCompleted(Patrol $locked, array $payload): SyncResult
+    {
+        if ($locked->status === PatrolStatus::Completed) {
+            return SyncResult::duplicate($locked->id, 'Patroli sudah berstatus Selesai.', ['status' => $locked->status->value]);
+        }
+
+        if ($locked->status === PatrolStatus::Assigned) {
+            $locked->started_at = $this->parseTimestamp($payload['started_at'] ?? null) ?? now('UTC');
+        }
+
+        $endedAt = $this->parseTimestamp($payload['ended_at'] ?? null) ?? now('UTC');
+        if ($locked->started_at && $endedAt->lessThan($locked->started_at)) {
+            $endedAt = now('UTC');
+        }
+
+        $locked->status = PatrolStatus::Completed;
+        $locked->ended_at = $endedAt;
+        $locked->save();
+
+        return SyncResult::synced($locked->id, 'Status selesai patroli berhasil disinkronkan.', [
+            'status' => $locked->status->value,
+            'started_at' => $locked->started_at?->toISOString(),
+            'ended_at' => $locked->ended_at?->toISOString(),
+        ]);
     }
 
     /** @param array<string, mixed> $payload */
