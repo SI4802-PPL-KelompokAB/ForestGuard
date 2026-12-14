@@ -51,7 +51,11 @@ class GisMapDataService
     private function extractHeatmapPoints(array $incidents): array
     {
         return array_map(
-            fn (array $incident): array => [$incident['lat'], $incident['lng'], $incident['heatmap_intensity']],
+            fn (array $incident): array => [
+                $incident['lat'],
+                $incident['lng'],
+                $incident['heatmap_intensity']
+            ],
             $incidents
         );
     }
