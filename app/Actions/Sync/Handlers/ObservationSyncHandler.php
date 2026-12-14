@@ -31,8 +31,7 @@ class ObservationSyncHandler implements SyncEntityHandler
     ): SyncResult {
         $existing = Observation::query()->where('client_uuid', $clientUuid)->first();
         if ($existing) {
-            $ownerId = $existing->patrol?->ranger_id;
-            if ((int) $ownerId !== (int) $ranger->id) {
+            if (! $existing->isOwnedBy($ranger)) {
                 return SyncResult::failed('Anda tidak memiliki izin mengakses observasi milik Ranger lain.', 403, false);
             }
 

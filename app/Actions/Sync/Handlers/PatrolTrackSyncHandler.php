@@ -36,8 +36,7 @@ class PatrolTrackSyncHandler implements SyncEntityHandler
 
         $existing = PatrolTrack::query()->where('client_uuid', $clientUuid)->first();
         if ($existing) {
-            $ownerId = $existing->patrol?->ranger_id;
-            if ((int) $ownerId !== (int) $ranger->id) {
+            if (! $existing->isOwnedBy($ranger)) {
                 return SyncResult::failed('Anda tidak memiliki izin mengakses titik rute milik Ranger lain.', 403, false);
             }
 
