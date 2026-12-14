@@ -32,55 +32,18 @@ class GisMapDataService
     public function build(Request $request, ?User $rangerScope = null): array
     {
         $period = $this->resolvePeriod($request->string('period')->trim()->toString());
-        $now = CarbonImmutable::now(config('app.timezone));
+        $now = CarbonImmutable::now(config('app.timezone'));
 
         $patrols = $this->fetchPatrols($rangerScope, $period, $now);
         $forestAreas = $this->fetchForestAreas($rangerScope, $patrols);
         $checkpoints = $this->resolveCheckpoints($rangerScope, $patrols);
         $patrolRoutes = $this->formatPatrolRoutes($patrols, $rangerScope);
         $incidents = $this->fetchAndFormatIncidents($request, $rangerScope, $period, $now);
-        $heatmapPoints = $this->extractHeatmapPoints($incidents);
+        $heatmapPoints = array_map(
+            fn (array $incident): array => [$incident['lat'], $incident['lng'], $incident['heatmap_intensity']],
+            $incidents
+        );
 
-        return $this->buildResponse($forestAreas, $checkpoints, $patrolRoutes, $incidents, $heatmapPoints);
-    }
-
-    /**
-     * Extract heatmap points from incidents array.
-     * 
-     * @param  list<array<string, mixed>>  $incidents
-     * @return list<array{0: float, 1: float, 2: float}>
-     */
-    private function extractHeatmapPoints(array $incidents): array
-    {
-        $result = [];
-        foreach ($incidents as $incident) {
-            $result[] = [$incident['lat'], $incident['lng'], $incident['heatmap_intensity']];
-        }
-        return $result;
-    }
-
-    /**
-     * @param  list<array<string, mixed>>  $forestAreas
-     * @param  list<array<string, mixed>>  $checkpoints
-     * @param  list<array<string, mixed>>  $patrolRoutes
-     * @param  list<array<string, mixed>>  $incidents
-     * @param  list<array{0: float, 1: float, 2: float}>  $heatmapPoints
-     * @return array{
-     *     forest_areas: list<array<string, mixed>>,
-     *     checkpoints: list<array<string, mixed>>,
-     *     patrol_routes: list<array<string, mixed>>,
-     *     incidents: list<array<string, mixed>>,
-     *     heatmap_points: list<array{0: float, 1: float, 2: float}>,
-     *     summary: array{areas_count: int, routes_count: int, checkpoints_count: int, incidents_count: int}
-     * }
-     */
-    private function buildResponse(
-        array $forestAreas,
-        array $checkpoints,
-        array $patrolRoutes,
-        array $incidents,
-        array $heatmapPoints
-    ): array {
         return [
             'forest_areas' => $forestAreas,
             'checkpoints' => $checkpoints,
@@ -176,105 +139,49 @@ class GisMapDataService
      */
     private function fetchAndFormatIncidents(Request $request, ?User $rangerScope, string $period, CarbonImmutable $now): array
     {
-        $incidentsQuery = $this->buildIncidentMapQuery($request, $rangerScope, $period, $now);
-        $incidentsCollection = $incidentsQuery->latest('occurred_at')->limit(500)->get();
+        $incidentTypeId = $request->integer('incident_type_id') ?: null;
+        $caseStatusId = $request->integer('case_status_id') ?: null;
+        $clusterId = $rangerScope === null ? ($request->integer('cluster_id') ?: null) : null;
 
-        $assignedIncidentLookup = $this->buildAssignedIncidentLookup($rangerScope, $incidentsCollection);
-
-        return $incidentsCollection->map(
-            fn (Incident $incident): array => $this->formatIncident($incident, $rangerScope, $assignedIncidentLookup)
-        )->values()->all();
-    }
-
-    /**
-     * @param  Collection<int, Incident>  $incidentsCollection
-     * @return Collection<int, int>
-     */
-    private function buildAssignedIncidentLookup(?User $rangerScope, Collection $incidentsCollection): Collection
-    {
-        if ($rangerScope === null) {
-            return collect();
-        }
-
-        return IncidentAssignment::query()
-            ->where('ranger_id', $rangerScope->id)
-            ->whereIn('incident_id', $incidentsCollection->pluck('id'))
-            ->pluck('incident_id')
-            ->flip();
-    }
-
-    /**
-     * @return \Illuminate\Database\Eloquent\Builder<Incident>
-     */
-    private function buildIncidentMapQuery(Request $request, ?User $rangerScope, string $period, CarbonImmutable $now): \Illuminate\Database\Eloquent\Builder
-    {
-        $query = Incident::query()
+        $incidentsQuery = Incident::query()
             ->with(['incidentType:id,name', 'caseStatus:id,name', 'riskLevel:id,name,sort_order', 'forestArea:id,name'])
             ->whereNotNull('latitude')
             ->whereNotNull('longitude');
 
-        $this->applyRangerScopeFilter($query, $rangerScope);
-        $this->applyIncidentTypeFilter($query, $request);
-        $this->applyCaseStatusFilter($query, $request);
-        $this->applyClusterFilter($query, $request, $rangerScope);
-        $this->applyPeriodFilter($query, 'occurred_at', $period, $now);
-
-        return $query;
-    }
-
-    /**
-     * @param  \Illuminate\Database\Eloquent\Builder<Incident>  $query
-     */
-    private function applyRangerScopeFilter(Builder $query, ?User $rangerScope): void
-    {
-        if ($rangerScope === null) {
-            return;
+        if ($rangerScope !== null) {
+            $incidentsQuery->where(function ($query) use ($rangerScope): void {
+                $query->whereHas('assignments', fn ($assignmentQuery) => $assignmentQuery->where('ranger_id', $rangerScope->id))
+                    ->orWhereHas('patrol', fn ($patrolQuery) => $patrolQuery->where('ranger_id', $rangerScope->id));
+            });
         }
-
-        $query->where(function ($subQuery) use ($rangerScope): void {
-            $subQuery->whereHas('assignments', fn ($a) => $a->where('ranger_id', $rangerScope->id))
-                ->orWhereHas('patrol', fn ($p) => $p->where('ranger_id', $rangerScope->id));
-        });
-    }
-
-    /**
-     * @param  \Illuminate\Database\Eloquent\Builder<Incident>  $query
-     */
-    private function applyIncidentTypeFilter(Builder $query, Request $request): void
-    {
-        $incidentTypeId = $request->integer('incident_type_id') ?: null;
 
         if ($incidentTypeId !== null) {
-            $query->where('incident_type_id', $incidentTypeId);
+            $incidentsQuery->where('incident_type_id', $incidentTypeId);
         }
-    }
-
-    /**
-     * @param  \Illuminate\Database\Eloquent\Builder<Incident>  $query
-     */
-    private function applyCaseStatusFilter(Builder $query, Request $request): void
-    {
-        $caseStatusId = $request->integer('case_status_id') ?: null;
 
         if ($caseStatusId !== null) {
-            $query->where('case_status_id', $caseStatusId);
+            $incidentsQuery->where('case_status_id', $caseStatusId);
         }
-    }
-
-    /**
-     * @param  \Illuminate\Database\Eloquent\Builder<Incident>  $query
-     */
-    private function applyClusterFilter(Builder $query, Request $request, ?User $rangerScope): void
-    {
-        if ($rangerScope !== null) {
-            return;
-        }
-
-        $clusterId = $request->integer('cluster_id') ?: null;
 
         if ($clusterId !== null) {
-            $query->whereHas('clusters', fn ($c) => $c->where('incident_clusters.id', $clusterId));
+            $incidentsQuery->whereHas('clusters', fn ($clusterQuery) => $clusterQuery->where('incident_clusters.id', $clusterId));
         }
+
+        $this->applyPeriodFilter($incidentsQuery, 'occurred_at', $period, $now);
+
+        $incidentsCollection = $incidentsQuery->latest('occurred_at')->limit(500)->get();
+
+        $assignedIncidentLookup = $rangerScope !== null
+            ? IncidentAssignment::query()
+                ->where('ranger_id', $rangerScope->id)
+                ->whereIn('incident_id', $incidentsCollection->pluck('id'))
+                ->pluck('incident_id')
+                ->flip()
+            : collect();
+
+        return $incidentsCollection->map(
+            fn (Incident $incident): array => $this->formatIncident($incident, $rangerScope, $assignedIncidentLookup)
+        )->values()->all();
     }
 
     /**
@@ -330,10 +237,14 @@ class GisMapDataService
                 ->whereHas('forestArea')
                 ->orderBy('code')
                 ->get()
-                ->map(fn (Checkpoint $checkpoint): array => $this->formatCheckpointItem(
-                    $checkpoint,
-                    $checkpoint->forestArea?->name ?? 'Kawasan Hutan'
-                ))->values()->all();
+                ->map(fn (Checkpoint $checkpoint): array => [
+                    'id' => $checkpoint->id,
+                    'code' => $checkpoint->code,
+                    'name' => $checkpoint->name,
+                    'forest_area_name' => $checkpoint->forestArea?->name ?? 'Kawasan Hutan',
+                    'lat' => (float) $checkpoint->latitude,
+                    'lng' => (float) $checkpoint->longitude,
+                ])->values()->all();
         }
 
         return $patrols
@@ -343,23 +254,14 @@ class GisMapDataService
             ]))
             ->filter(fn (array $item): bool => $item['checkpoint'] !== null)
             ->unique(fn (array $item): int => $item['checkpoint']->id)
-            ->map(fn (array $item): array => $this->formatCheckpointItem($item['checkpoint'], $item['forest_area_name']))
-            ->values()->all();
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function formatCheckpointItem(Checkpoint $checkpoint, string $forestAreaName): array
-    {
-        return [
-            'id' => $checkpoint->id,
-            'code' => $checkpoint->code,
-            'name' => $checkpoint->name,
-            'forest_area_name' => $forestAreaName,
-            'lat' => (float) $checkpoint->latitude,
-            'lng' => (float) $checkpoint->longitude,
-        ];
+            ->map(fn (array $item): array => [
+                'id' => $item['checkpoint']->id,
+                'code' => $item['checkpoint']->code,
+                'name' => $item['checkpoint']->name,
+                'forest_area_name' => $item['forest_area_name'],
+                'lat' => (float) $item['checkpoint']->latitude,
+                'lng' => (float) $item['checkpoint']->longitude,
+            ])->values()->all();
     }
 
     private function resolvePeriod(string $period): string
