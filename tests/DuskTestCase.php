@@ -278,7 +278,7 @@ abstract class DuskTestCase extends BaseTestCase
     {
         $options = $this->buildChromeOptions();
         $capabilities = $this->buildCapabilities($options);
-        $driver = $this->createWebDriver($capabilities);
+        $driver = $this->createDriverInstance($capabilities);
 
         if (filter_var(env('DUSK_SLOW_MODE', false), FILTER_VALIDATE_BOOLEAN)) {
             $this->enableSlowModeExecutor($driver);
@@ -320,7 +320,7 @@ abstract class DuskTestCase extends BaseTestCase
         return $capabilities;
     }
 
-    protected function createWebDriver(DesiredCapabilities $capabilities): RemoteWebDriver
+    private function createDriverInstance(DesiredCapabilities $capabilities): RemoteWebDriver
     {
         return RemoteWebDriver::create(
             $_ENV['DUSK_DRIVER_URL'] ?? env('DUSK_DRIVER_URL') ?? 'http://localhost:9515',
