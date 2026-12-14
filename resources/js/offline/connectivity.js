@@ -467,12 +467,9 @@ function attachLogoutGuard(userId) {
 
             event.preventDefault();
 
-            let summary = { pending: 0, failed: 0 };
+            let summary = { pending: window.__fgPendingSyncCount || 0, failed: 0 };
             try {
-                summary = await Promise.race([
-                    getQueueSummary(userId),
-                    new Promise((resolve) => window.setTimeout(() => resolve({ pending: window.__fgPendingSyncCount || 0, failed: 0 }), 350)),
-                ]);
+                summary = await getQueueSummary(userId);
             } catch {
                 // Allow logout cleanly
             }
@@ -601,14 +598,6 @@ export async function initRangerOfflineSupport() {
     renderConnectivity();
     attachLogoutGuard(userId);
 
-    if ('serviceWorker' in navigator) {
-        try {
-            await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-        } catch {
-            // SW registration may fail in insecure non-localhost origins
-        }
-    }
-
     await openDatabase(userId).then((db) => db.close()).catch(() => null);
 
     if (navigator.onLine) {
@@ -616,6 +605,14 @@ export async function initRangerOfflineSupport() {
         if (counts.pending > 0) {
             await syncApi.syncNow().catch(() => null);
             await refreshSummaryWidgets(userId);
+        }
+    }
+
+    if ('serviceWorker' in navigator) {
+        try {
+            await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        } catch {
+            // SW registration may fail in insecure non-localhost origins
         }
     }
 

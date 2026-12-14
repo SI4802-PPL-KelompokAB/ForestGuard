@@ -26,7 +26,7 @@ export const SYNC_CONFIG = {
     ],
 };
 
-let inMemoryLock = false;
+let inMemoryLock = Promise.resolve();
 
 function dispatchEvent(name, detail = {}) {
     window.dispatchEvent(new CustomEvent(name, { detail }));
@@ -67,22 +67,20 @@ function hasFailedParent(item, failedUuidSet) {
 async function withSyncLock(userId, callback) {
     const lockName = `fg-sync-u${userId}`;
     if (typeof navigator !== 'undefined' && navigator.locks && typeof navigator.locks.request === 'function') {
-        return await navigator.locks.request(lockName, { ifAvailable: true }, async (lock) => {
-            if (!lock) {
-                return { skipped: true, reason: 'locked' };
-            }
-            return await callback();
-        });
+        return await navigator.locks.request(lockName, async () => await callback());
     }
 
-    if (inMemoryLock) {
-        return { skipped: true, reason: 'locked' };
-    }
-    inMemoryLock = true;
+    const previousLock = inMemoryLock;
+    let releaseLock;
+    inMemoryLock = new Promise((resolve) => {
+        releaseLock = resolve;
+    });
+
+    await previousLock;
     try {
         return await callback();
     } finally {
-        inMemoryLock = false;
+        releaseLock();
     }
 }
 

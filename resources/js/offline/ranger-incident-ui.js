@@ -7,10 +7,63 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
-function formatLocalDateTimeInput(isoString) {
+function getDateTimeParts(date, timeZone, includeSeconds = false) {
+    const options = {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+    };
+    if (includeSeconds) {
+        options.second = '2-digit';
+    }
+
+    return Object.fromEntries(
+        new Intl.DateTimeFormat('en-US', options)
+            .formatToParts(date)
+            .filter((part) => part.type !== 'literal')
+            .map((part) => [part.type, part.value]),
+    );
+}
+
+function formatLocalDateTimeInput(isoString, timeZone) {
     const date = isoString ? new Date(isoString) : new Date();
-    const tzOffsetMs = date.getTimezoneOffset() * 60000;
-    return new Date(date.getTime() - tzOffsetMs).toISOString().slice(0, 16);
+    const parts = getDateTimeParts(date, timeZone);
+    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+function localDateTimeToIso(value, timeZone) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
+    if (!match) {
+        return null;
+    }
+
+    const [year, month, day, hour, minute] = match.slice(1, 6).map(Number);
+    const second = Number(match[6] || 0);
+    const localTimestamp = Date.UTC(year, month - 1, day, hour, minute, second);
+    let timestamp = localTimestamp;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        const parts = getDateTimeParts(new Date(timestamp), timeZone, true);
+        const representedTimestamp = Date.UTC(
+            Number(parts.year),
+            Number(parts.month) - 1,
+            Number(parts.day),
+            Number(parts.hour),
+            Number(parts.minute),
+            Number(parts.second),
+        );
+        const adjustment = localTimestamp - representedTimestamp;
+        if (adjustment === 0) {
+            return new Date(timestamp).toISOString();
+        }
+        timestamp += adjustment;
+    }
+
+    throw new Error('Waktu kejadian tidak valid pada zona waktu aplikasi.');
 }
 
 function showIncidentBanner(container, type, title, items) {
@@ -140,6 +193,7 @@ export async function initRangerIncidentOfflineSupport() {
     const messageBox = document.querySelector('[data-offline-incident-feedback]');
     const params = new URLSearchParams(window.location.search);
     const offlineObsUuid = params.get('offline_observation');
+    const timeZone = form.dataset.timezone || 'UTC';
 
     // Hydrate offline active patrol or offline source observation if page was cached before patrol started
     const formHydration = (async () => {
@@ -185,7 +239,7 @@ export async function initRangerIncidentOfflineSupport() {
 
                     const occurredInput = document.getElementById('occurred_at');
                     if (occurredInput && obs.observed_at) {
-                        occurredInput.value = formatLocalDateTimeInput(obs.observed_at);
+                        occurredInput.value = formatLocalDateTimeInput(obs.observed_at, timeZone);
                     }
 
                     const sourceBanner = document.querySelector('[data-offline-source-observation]');
@@ -230,7 +284,7 @@ export async function initRangerIncidentOfflineSupport() {
             const typeName = selectedType?.closest('label')?.querySelector('span')?.textContent?.trim() || '';
             const areaSelect = document.getElementById('forest_area_id');
             const areaName = areaSelect?.selectedOptions?.[0]?.textContent?.trim() || '';
-            const occurredAt = document.getElementById('occurred_at')?.value || '';
+            const occurredAt = localDateTimeToIso(document.getElementById('occurred_at')?.value || '', timeZone);
             const description = document.getElementById('description')?.value || '';
             const latitude = form.querySelector('input[name="latitude"]')?.value || '';
             const longitude = form.querySelector('input[name="longitude"]')?.value || '';
@@ -269,7 +323,7 @@ export async function initRangerIncidentOfflineSupport() {
             const uuidInput = document.getElementById('client_uuid');
             if (uuidInput) uuidInput.value = api.generateUuid();
             const occurredInput = document.getElementById('occurred_at');
-            if (occurredInput) occurredInput.value = formatLocalDateTimeInput();
+            if (occurredInput) occurredInput.value = formatLocalDateTimeInput(null, timeZone);
             const preview = document.getElementById('photoPreview');
             if (preview) preview.classList.add('hidden');
             const descInput = document.getElementById('description');
