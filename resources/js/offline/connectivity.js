@@ -42,6 +42,8 @@ const SYNCABLE_ENTITY_TYPES = new Set([
 ]);
 
 let activeSyncPromise = null;
+let onlineSyncTimer = null;
+const ONLINE_SYNC_DEBOUNCE_MS = 500;
 
 export function getRangerContext() {
     const roleMeta = document.querySelector('meta[name="fg-user-role"]');
@@ -629,12 +631,21 @@ export async function initRangerOfflineSupport() {
     }
 
     window.addEventListener('online', async () => {
-        const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
-        if (counts.pending > 0) {
-            await syncApi.syncNow().catch(() => null);
-        }
-        await syncBootstrapAndPrecache(userId);
-        await flushSyncQueue(userId);
-        await refreshSummaryWidgets(userId);
+        window.clearTimeout(onlineSyncTimer);
+        onlineSyncTimer = window.setTimeout(async () => {
+            onlineSyncTimer = null;
+            const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
+            if (counts.pending > 0) {
+                await syncApi.syncNow().catch(() => null);
+            }
+            await syncBootstrapAndPrecache(userId);
+            await flushSyncQueue(userId);
+            await refreshSummaryWidgets(userId);
+        }, ONLINE_SYNC_DEBOUNCE_MS);
+    });
+
+    window.addEventListener('pagehide', () => {
+        window.clearTimeout(onlineSyncTimer);
+        onlineSyncTimer = null;
     });
 }
