@@ -589,6 +589,12 @@ export async function initRangerOfflineSupport() {
         escapeHtml,
     };
 
+    window.addEventListener('fg:offline-queue-updated', () => {
+        refreshSummaryWidgets(userId);
+    });
+
+    const incidentSupportReady = initRangerIncidentOfflineSupport();
+
     const renderConnectivity = () => updateConnectivityBadges(navigator.onLine);
     window.addEventListener('online', renderConnectivity);
     window.addEventListener('offline', renderConnectivity);
@@ -604,17 +610,22 @@ export async function initRangerOfflineSupport() {
     }
 
     await openDatabase(userId).then((db) => db.close()).catch(() => null);
-    await hydratePatrolShowFromOffline();
-    await hydratePatrolIndexFromOffline();
-    await initRangerIncidentOfflineSupport();
-    await refreshSummaryWidgets(userId);
-    window.dispatchEvent(new CustomEvent('fg:offline-ready', { detail: { userId } }));
 
     if (navigator.onLine) {
         const counts = await syncApi.getCounts().catch(() => ({ pending: 0 }));
         if (counts.pending > 0) {
             await syncApi.syncNow().catch(() => null);
+            await refreshSummaryWidgets(userId);
         }
+    }
+
+    await hydratePatrolShowFromOffline();
+    await hydratePatrolIndexFromOffline();
+    await incidentSupportReady;
+    await refreshSummaryWidgets(userId);
+    window.dispatchEvent(new CustomEvent('fg:offline-ready', { detail: { userId } }));
+
+    if (navigator.onLine) {
         await syncBootstrapAndPrecache(userId);
         await flushSyncQueue(userId);
         await refreshSummaryWidgets(userId);
@@ -628,9 +639,5 @@ export async function initRangerOfflineSupport() {
         await syncBootstrapAndPrecache(userId);
         await flushSyncQueue(userId);
         await refreshSummaryWidgets(userId);
-    });
-
-    window.addEventListener('fg:offline-queue-updated', () => {
-        refreshSummaryWidgets(userId);
     });
 }

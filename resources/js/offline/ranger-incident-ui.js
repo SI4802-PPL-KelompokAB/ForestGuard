@@ -126,14 +126,14 @@ export async function initRangerIncidentOfflineSupport() {
     const api = window.ForestGuardOffline;
     if (!api) return;
 
-    await renderOfflineIncidentsList(api);
-
     window.addEventListener('fg:offline-queue-updated', () => {
         renderOfflineIncidentsList(api);
     });
 
+    const incidentListRender = renderOfflineIncidentsList(api);
     const form = document.getElementById('incidentForm');
     if (!form || !form.dataset.offlineIncident) {
+        await incidentListRender;
         return;
     }
 
@@ -142,70 +142,72 @@ export async function initRangerIncidentOfflineSupport() {
     const offlineObsUuid = params.get('offline_observation');
 
     // Hydrate offline active patrol or offline source observation if page was cached before patrol started
-    try {
-        if (offlineObsUuid) {
-            const obs = await api.getOfflineObservationByUuid(offlineObsUuid);
-            if (obs) {
-                const descEl = document.getElementById('description');
-                if (descEl && !descEl.value) {
-                    descEl.value = obs.description || '';
-                    descEl.dispatchEvent(new Event('input', { bubbles: true }));
-                }
-                const latEl = form.querySelector('input[name="latitude"]');
-                const lngEl = form.querySelector('input[name="longitude"]');
-                if (latEl && lngEl) {
-                    latEl.value = String(obs.latitude);
-                    lngEl.value = String(obs.longitude);
-                    latEl.dispatchEvent(new Event('input', { bubbles: true }));
-                    lngEl.dispatchEvent(new Event('input', { bubbles: true }));
-                }
-                if (obs.forest_area_id) {
-                    const areaSelect = document.getElementById('forest_area_id');
-                    if (areaSelect) areaSelect.value = String(obs.forest_area_id);
-                }
-                if (obs.patrol_id) {
-                    let patrolInput = form.querySelector('input[name="patrol_id"]');
-                    if (!patrolInput) {
-                        patrolInput = document.createElement('input');
-                        patrolInput.type = 'hidden';
-                        patrolInput.name = 'patrol_id';
-                        form.appendChild(patrolInput);
+    const formHydration = (async () => {
+        try {
+            if (offlineObsUuid) {
+                const obs = await api.getOfflineObservationByUuid(offlineObsUuid);
+                if (obs) {
+                    const descEl = document.getElementById('description');
+                    if (descEl && !descEl.value) {
+                        descEl.value = obs.description || '';
+                        descEl.dispatchEvent(new Event('input', { bubbles: true }));
                     }
-                    patrolInput.value = String(obs.patrol_id);
-                }
-                let obsUuidInput = form.querySelector('input[name="source_observation_uuid"]');
-                if (!obsUuidInput) {
-                    obsUuidInput = document.createElement('input');
-                    obsUuidInput.type = 'hidden';
-                    obsUuidInput.name = 'source_observation_uuid';
-                    form.appendChild(obsUuidInput);
-                }
-                obsUuidInput.value = obs.client_uuid;
+                    const latEl = form.querySelector('input[name="latitude"]');
+                    const lngEl = form.querySelector('input[name="longitude"]');
+                    if (latEl && lngEl) {
+                        latEl.value = String(obs.latitude);
+                        lngEl.value = String(obs.longitude);
+                        latEl.dispatchEvent(new Event('input', { bubbles: true }));
+                        lngEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                    if (obs.forest_area_id) {
+                        const areaSelect = document.getElementById('forest_area_id');
+                        if (areaSelect) areaSelect.value = String(obs.forest_area_id);
+                    }
+                    if (obs.patrol_id) {
+                        let patrolInput = form.querySelector('input[name="patrol_id"]');
+                        if (!patrolInput) {
+                            patrolInput = document.createElement('input');
+                            patrolInput.type = 'hidden';
+                            patrolInput.name = 'patrol_id';
+                            form.appendChild(patrolInput);
+                        }
+                        patrolInput.value = String(obs.patrol_id);
+                    }
+                    let obsUuidInput = form.querySelector('input[name="source_observation_uuid"]');
+                    if (!obsUuidInput) {
+                        obsUuidInput = document.createElement('input');
+                        obsUuidInput.type = 'hidden';
+                        obsUuidInput.name = 'source_observation_uuid';
+                        form.appendChild(obsUuidInput);
+                    }
+                    obsUuidInput.value = obs.client_uuid;
 
-                const occurredInput = document.getElementById('occurred_at');
-                if (occurredInput && obs.observed_at) {
-                    occurredInput.value = formatLocalDateTimeInput(obs.observed_at);
-                }
+                    const occurredInput = document.getElementById('occurred_at');
+                    if (occurredInput && obs.observed_at) {
+                        occurredInput.value = formatLocalDateTimeInput(obs.observed_at);
+                    }
 
-                const sourceBanner = document.querySelector('[data-offline-source-observation]');
-                if (sourceBanner) {
-                    sourceBanner.hidden = false;
-                    sourceBanner.textContent = `Dari observasi offline (${obs.category}). Lengkapi jenis insiden dan foto bukti sebelum menyimpan.`;
+                    const sourceBanner = document.querySelector('[data-offline-source-observation]');
+                    if (sourceBanner) {
+                        sourceBanner.hidden = false;
+                        sourceBanner.textContent = `Dari observasi offline (${obs.category}). Lengkapi jenis insiden dan foto bukti sebelum menyimpan.`;
+                    }
+                }
+            } else if (!form.querySelector('input[name="patrol_id"]')) {
+                const activePatrol = await api.hasActiveInProgressPatrol();
+                if (activePatrol) {
+                    const patrolInput = document.createElement('input');
+                    patrolInput.type = 'hidden';
+                    patrolInput.name = 'patrol_id';
+                    patrolInput.value = String(activePatrol.id);
+                    form.appendChild(patrolInput);
                 }
             }
-        } else if (!form.querySelector('input[name="patrol_id"]')) {
-            const activePatrol = await api.hasActiveInProgressPatrol();
-            if (activePatrol) {
-                const patrolInput = document.createElement('input');
-                patrolInput.type = 'hidden';
-                patrolInput.name = 'patrol_id';
-                patrolInput.value = String(activePatrol.id);
-                form.appendChild(patrolInput);
-            }
+        } catch {
+            // Ignore hydration fallback errors
         }
-    } catch {
-        // Ignore hydration fallback errors
-    }
+    })();
 
     form.addEventListener('submit', async (event) => {
         if (navigator.onLine) {
@@ -222,6 +224,8 @@ export async function initRangerIncidentOfflineSupport() {
         }
 
         try {
+            await formHydration;
+
             const selectedType = form.querySelector('input[name="incident_type_id"]:checked');
             const typeName = selectedType?.closest('label')?.querySelector('span')?.textContent?.trim() || '';
             const areaSelect = document.getElementById('forest_area_id');
@@ -284,4 +288,6 @@ export async function initRangerIncidentOfflineSupport() {
             }
         }
     });
+
+    await Promise.all([incidentListRender, formHydration]);
 }
