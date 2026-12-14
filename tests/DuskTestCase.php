@@ -320,7 +320,7 @@ abstract class DuskTestCase extends BaseTestCase
         return $capabilities;
     }
 
-    private function createWebDriver(DesiredCapabilities $capabilities): RemoteWebDriver
+    protected function createWebDriver(DesiredCapabilities $capabilities): RemoteWebDriver
     {
         return RemoteWebDriver::create(
             $_ENV['DUSK_DRIVER_URL'] ?? env('DUSK_DRIVER_URL') ?? 'http://localhost:9515',
