@@ -4,14 +4,14 @@
 
 namespace App\Http\Requests\Admin\Master;
 
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
 
-class StoreCheckpointRequest extends FormRequest
+class StoreCheckpointRequest extends AdminMasterRequest
 {
-    public function authorize(): bool
+    protected function codeUniqueRule(): Unique
     {
-        return $this->user()?->isAdmin() ?? false;
+        return Rule::unique('checkpoints', 'code');
     }
 
     /**
@@ -20,20 +20,10 @@ class StoreCheckpointRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'forest_area_id' => [
-                'required',
-                'integer',
-                Rule::exists('forest_areas', 'id')->whereNull('deleted_at'),
-            ],
-            'code' => [
-                'required',
-                'string',
-                'max:50',
-                Rule::unique('checkpoints', 'code'),
-            ],
+            'forest_area_id' => ['required', 'integer', Rule::exists('forest_areas', 'id')->whereNull('deleted_at')],
+            'code' => ['required', 'string', 'max:50', $this->codeUniqueRule()],
             'name' => ['required', 'string', 'min:3', 'max:255'],
-            'latitude' => ['required', 'numeric', 'between:-90,90'],
-            'longitude' => ['required', 'numeric', 'between:-180,180'],
+            ...$this->coordinateRules(),
         ];
     }
 
@@ -56,17 +46,14 @@ class StoreCheckpointRequest extends FormRequest
      */
     public function messages(): array
     {
-        return [
-            'forest_area_id.required' => 'Kawasan hutan wajib dipilih.',
-            'forest_area_id.exists' => 'Kawasan hutan yang dipilih tidak valid atau sudah dihapus.',
-            'code.required' => 'Kode checkpoint wajib diisi.',
-            'code.unique' => 'Kode checkpoint sudah digunakan.',
-            'name.required' => 'Nama checkpoint wajib diisi.',
-            'name.min' => 'Nama checkpoint minimal 3 karakter.',
-            'latitude.required' => 'Latitude wajib diisi.',
-            'latitude.between' => 'Latitude harus berada di antara -90 dan 90.',
-            'longitude.required' => 'Longitude wajib diisi.',
-            'longitude.between' => 'Longitude harus berada di antara -180 dan 180.',
-        ];
+        $messages = $this->coordinateMessages();
+        $messages['forest_area_id.required'] = 'Kawasan hutan wajib dipilih.';
+        $messages['forest_area_id.exists'] = 'Kawasan hutan yang dipilih tidak valid atau sudah dihapus.';
+        $messages['code.required'] = 'Kode checkpoint wajib diisi.';
+        $messages['code.unique'] = 'Kode checkpoint sudah digunakan.';
+        $messages['name.required'] = 'Nama checkpoint wajib diisi.';
+        $messages['name.min'] = 'Nama checkpoint minimal 3 karakter.';
+
+        return $messages;
     }
 }

@@ -4,28 +4,19 @@
 
 namespace App\Http\Requests\Admin\Master;
 
-use Illuminate\Foundation\Http\FormRequest;
-
-class StoreForestAreaRequest extends FormRequest
+class StoreForestAreaRequest extends AdminMasterRequest
 {
-    public function authorize(): bool
-    {
-        return $this->user()?->isAdmin() ?? false;
-    }
-
     /**
      * @return array<string, mixed>
      */
     public function rules(): array
     {
-        return [
+        return array_merge([
             'name' => ['required', 'string', 'min:3', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
             'area_ha' => ['required', 'numeric', 'gt:0'],
-            'center_lat' => ['required', 'numeric', 'between:-90,90'],
-            'center_lng' => ['required', 'numeric', 'between:-180,180'],
             'boundary' => ['nullable', 'json'],
-        ];
+        ], $this->coordinateRules('center_lat', 'center_lng'));
     }
 
     /**
@@ -48,17 +39,43 @@ class StoreForestAreaRequest extends FormRequest
      */
     public function messages(): array
     {
-        return [
-            'name.required' => 'Nama kawasan wajib diisi.',
-            'name.min' => 'Nama kawasan minimal 3 karakter.',
-            'area_ha.required' => 'Luas kawasan wajib diisi.',
-            'area_ha.numeric' => 'Luas kawasan harus berupa angka.',
-            'area_ha.gt' => 'Luas kawasan harus lebih besar dari 0 hektar.',
-            'center_lat.required' => 'Latitude pusat wajib diisi.',
-            'center_lat.between' => 'Latitude pusat harus berada di antara -90 dan 90.',
-            'center_lng.required' => 'Longitude pusat wajib diisi.',
-            'center_lng.between' => 'Longitude pusat harus berada di antara -180 dan 180.',
-            'boundary.json' => 'Format batas kawasan harus berupa JSON GeoJSON yang valid.',
-        ];
+        return array_merge($this->flattenFieldMessages([
+            'name' => [
+                'required' => 'Nama kawasan wajib diisi.',
+                'min' => 'Nama kawasan minimal 3 karakter.',
+            ],
+            'area_ha' => [
+                'required' => 'Luas kawasan wajib diisi.',
+                'numeric' => 'Luas kawasan harus berupa angka.',
+                'gt' => 'Luas kawasan harus lebih besar dari 0 hektar.',
+            ],
+            'boundary' => [
+                'json' => 'Format batas kawasan harus berupa JSON GeoJSON yang valid.',
+            ],
+        ]), $this->coordinateMessages('center_lat', 'center_lng', 'Latitude pusat', 'Longitude pusat'));
+    }
+
+    /**
+     * Menyiapkan payload atribut kawasan hutan tervalidasi termasuk GeoJSON boundary.
+     *
+     * @return array<string, mixed>
+     */
+    public function forestAreaPayload(bool $defaultNullBoundary = false): array
+    {
+        $data = $this->safe()->only([
+            'name',
+            'description',
+            'area_ha',
+            'center_lat',
+            'center_lng',
+        ]);
+
+        if ($this->filled('boundary')) {
+            $data['boundary'] = json_decode((string) $this->input('boundary'), true);
+        } elseif ($defaultNullBoundary) {
+            $data['boundary'] = null;
+        }
+
+        return $data;
     }
 }

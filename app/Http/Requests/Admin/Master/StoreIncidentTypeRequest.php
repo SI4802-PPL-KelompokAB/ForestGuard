@@ -4,14 +4,14 @@
 
 namespace App\Http\Requests\Admin\Master;
 
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
 
-class StoreIncidentTypeRequest extends FormRequest
+class StoreIncidentTypeRequest extends AdminMasterRequest
 {
-    public function authorize(): bool
+    protected function nameUniqueRule(): Unique
     {
-        return $this->user()?->isAdmin() ?? false;
+        return Rule::unique('incident_types', 'name');
     }
 
     /**
@@ -20,13 +20,7 @@ class StoreIncidentTypeRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => [
-                'required',
-                'string',
-                'min:3',
-                'max:255',
-                Rule::unique('incident_types', 'name'),
-            ],
+            'name' => ['required', 'string', 'min:3', 'max:255', $this->nameUniqueRule()],
         ];
     }
 
@@ -35,9 +29,7 @@ class StoreIncidentTypeRequest extends FormRequest
      */
     public function attributes(): array
     {
-        return [
-            'name' => 'nama tipe insiden',
-        ];
+        return ['name' => 'nama tipe insiden'];
     }
 
     /**
@@ -45,10 +37,12 @@ class StoreIncidentTypeRequest extends FormRequest
      */
     public function messages(): array
     {
-        return [
-            'name.required' => 'Nama tipe insiden wajib diisi.',
-            'name.min' => 'Nama tipe insiden minimal 3 karakter.',
-            'name.unique' => 'Nama tipe insiden sudah digunakan.',
-        ];
+        return $this->flattenFieldMessages([
+            'name' => [
+                'required' => 'Nama tipe insiden wajib diisi.',
+                'min' => 'Nama tipe insiden minimal 3 karakter.',
+                'unique' => 'Nama tipe insiden sudah digunakan.',
+            ],
+        ]);
     }
 }

@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasCoordinateCasts;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use InvalidArgumentException;
 
 class Evidence extends Model
 {
+    use HasCoordinateCasts;
+
     protected $table = 'evidences';
 
     protected $fillable = [
@@ -24,15 +27,11 @@ class Evidence extends Model
         'captured_at',
     ];
 
-    protected function casts(): array
-    {
-        return [
-            'file_size' => 'integer',
-            'latitude' => 'decimal:7',
-            'longitude' => 'decimal:7',
-            'captured_at' => 'datetime',
-        ];
-    }
+    /** @var array<string, string> */
+    protected $casts = [
+        'file_size' => 'integer',
+        'captured_at' => 'datetime',
+    ];
 
     protected static function booted(): void
     {

@@ -4,14 +4,14 @@
 
 namespace App\Http\Requests\Admin\Master;
 
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Unique;
 
-class StoreRiskLevelRequest extends FormRequest
+class StoreRiskLevelRequest extends AdminMasterRequest
 {
-    public function authorize(): bool
+    protected function nameUniqueRule(): Unique
     {
-        return $this->user()?->isAdmin() ?? false;
+        return Rule::unique('risk_levels', 'name');
     }
 
     /**
@@ -20,13 +20,7 @@ class StoreRiskLevelRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => [
-                'required',
-                'string',
-                'min:2',
-                'max:255',
-                Rule::unique('risk_levels', 'name'),
-            ],
+            'name' => ['required', 'string', 'min:2', 'max:255', $this->nameUniqueRule()],
             'sort_order' => ['required', 'integer', 'min:1'],
             'is_active' => ['required', 'boolean'],
         ];
@@ -49,11 +43,15 @@ class StoreRiskLevelRequest extends FormRequest
      */
     public function messages(): array
     {
-        return [
-            'name.required' => 'Nama tingkat risiko wajib diisi.',
-            'name.unique' => 'Nama tingkat risiko sudah digunakan.',
-            'sort_order.required' => 'Bobot / urutan prioritas wajib diisi.',
-            'sort_order.min' => 'Bobot / urutan prioritas minimal 1.',
-        ];
+        return $this->flattenFieldMessages([
+            'name' => [
+                'required' => 'Nama tingkat risiko wajib diisi.',
+                'unique' => 'Nama tingkat risiko sudah digunakan.',
+            ],
+            'sort_order' => [
+                'required' => 'Bobot / urutan prioritas wajib diisi.',
+                'min' => 'Bobot / urutan prioritas minimal 1.',
+            ],
+        ]);
     }
 }

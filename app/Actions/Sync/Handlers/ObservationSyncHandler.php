@@ -3,19 +3,20 @@
 namespace App\Actions\Sync\Handlers;
 
 use App\Actions\Ranger\StoreObservation;
+use App\Actions\Sync\Concerns\ResolvesPatrolSync;
 use App\Actions\Sync\Contracts\SyncEntityHandler;
 use App\Actions\Sync\SyncResult;
-use App\Enums\PatrolStatus;
 use App\Exceptions\PatrolConflict;
 use App\Http\Requests\Ranger\StoreObservationRequest;
 use App\Models\Observation;
-use App\Models\Patrol;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Validator;
 
 class ObservationSyncHandler implements SyncEntityHandler
 {
+    use ResolvesPatrolSync;
+
     public function __construct(private readonly StoreObservation $storeObservation) {}
 
     /**
@@ -38,18 +39,15 @@ class ObservationSyncHandler implements SyncEntityHandler
             return SyncResult::duplicate($existing->id, 'Observasi lapangan sudah pernah disinkronkan.');
         }
 
-        $patrol = $this->resolvePatrol($payload);
-        if (! $patrol) {
-            return SyncResult::parentMissing('Patroli induk belum tersedia di server.');
+        $patrolOrResult = $this->resolveAuthorizedPatrol(
+            $ranger,
+            $payload,
+            'Anda tidak memiliki izin untuk menyinkronkan observasi milik Ranger lain.',
+        );
+        if ($patrolOrResult instanceof SyncResult) {
+            return $patrolOrResult;
         }
-
-        if ((int) $patrol->ranger_id !== (int) $ranger->id) {
-            return SyncResult::failed('Anda tidak memiliki izin untuk menyinkronkan observasi milik Ranger lain.', 403, false);
-        }
-
-        if ($patrol->status === PatrolStatus::Assigned) {
-            return SyncResult::parentMissing('Status mulai patroli belum tersinkronisasi di server.');
-        }
+        $patrol = $patrolOrResult;
 
         $data = $payload;
         $data['client_uuid'] = $clientUuid;
@@ -81,22 +79,5 @@ class ObservationSyncHandler implements SyncEntityHandler
         }
 
         return SyncResult::synced($observation->id, 'Observasi lapangan berhasil disinkronkan.');
-    }
-
-    /** @param array<string, mixed> $payload */
-    private function resolvePatrol(array $payload): ?Patrol
-    {
-        if (! empty($payload['patrol_id']) && is_numeric($payload['patrol_id'])) {
-            $patrol = Patrol::query()->find((int) $payload['patrol_id']);
-            if ($patrol) {
-                return $patrol;
-            }
-        }
-
-        if (! empty($payload['patrol_client_uuid']) && is_string($payload['patrol_client_uuid'])) {
-            return Patrol::query()->where('client_uuid', $payload['patrol_client_uuid'])->first();
-        }
-
-        return null;
     }
 }
