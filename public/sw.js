@@ -151,6 +151,10 @@ function isRangerHtmlPage(pathname) {
     return pathname === '/ranger' || pathname.startsWith('/ranger/');
 }
 
+function isCitizenHtmlPage(pathname) {
+    return pathname === '/citizen/laporan' || pathname === '/citizen/laporan/buat';
+}
+
 self.addEventListener('fetch', (event) => {
     const { request } = event;
     if (request.method !== 'GET') {
@@ -200,7 +204,7 @@ self.addEventListener('fetch', (event) => {
     const accept = request.headers.get('Accept') || '';
     const isHtmlNavigation = request.mode === 'navigate' || accept.includes('text/html');
 
-    if (isHtmlNavigation && isRangerHtmlPage(url.pathname)) {
+    if (isHtmlNavigation && (isRangerHtmlPage(url.pathname) || isCitizenHtmlPage(url.pathname))) {
         event.respondWith(
             caches.open(PAGE_CACHE).then(async (cache) => {
                 try {
@@ -208,8 +212,8 @@ self.addEventListener('fetch', (event) => {
                     const ct = response.headers.get('content-type') || '';
                     if (response && response.ok && !response.redirected && ct.includes('text/html')) {
                         await cache.put(request, response.clone());
-                        if (url.search && url.pathname === '/ranger/laporan/buat') {
-                            await cache.put(new Request('/ranger/laporan/buat', { credentials: 'same-origin' }), response.clone());
+                        if (url.search && (url.pathname === '/ranger/laporan/buat' || url.pathname === '/citizen/laporan/buat')) {
+                            await cache.put(new Request(url.pathname, { credentials: 'same-origin' }), response.clone());
                         }
                     }
                     return response;
@@ -218,8 +222,8 @@ self.addEventListener('fetch', (event) => {
                     if (cachedExact) {
                         return cachedExact;
                     }
-                    if (url.pathname === '/ranger/laporan/buat') {
-                        const cachedCreate = await cache.match('/ranger/laporan/buat', { ignoreSearch: true });
+                    if (url.pathname === '/ranger/laporan/buat' || url.pathname === '/citizen/laporan/buat') {
+                        const cachedCreate = await cache.match(url.pathname, { ignoreSearch: true });
                         if (cachedCreate) {
                             return cachedCreate;
                         }

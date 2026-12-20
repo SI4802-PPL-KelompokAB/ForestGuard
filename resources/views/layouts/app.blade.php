@@ -6,10 +6,10 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="mobile-web-app-capable" content="yes">
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
-    @if (auth()->user()?->isRanger())
+    @if (auth()->user()?->isRanger() || auth()->user()?->isCitizen())
         <link rel="manifest" href="/manifest.webmanifest">
         <meta name="fg-user-id" content="{{ auth()->id() }}">
-        <meta name="fg-user-role" content="ranger">
+        <meta name="fg-user-role" content="{{ auth()->user()->isRanger() ? 'ranger' : 'citizen' }}">
     @endif
     <title>@yield('title', 'ForestGuard')</title>
     <x-ui.theme-head />

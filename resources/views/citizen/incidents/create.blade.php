@@ -21,8 +21,10 @@
         </div>
     @endif
 
+    <div data-offline-incident-feedback hidden></div>
+
     <x-card>
-        <form method="POST" action="{{ route('citizen.incidents.store') }}" enctype="multipart/form-data" id="incidentForm" class="space-y-6">
+        <form method="POST" action="{{ route('citizen.incidents.store') }}" enctype="multipart/form-data" id="incidentForm" data-offline-incident="true" data-timezone="{{ config('app.timezone') }}" class="space-y-6">
             @csrf
             <input type="hidden" name="client_uuid" id="client_uuid" value="{{ old('client_uuid', (string) Illuminate\Support\Str::uuid()) }}">
 
@@ -100,6 +102,14 @@
             </div>
         </form>
     </x-card>
+
+    <div data-offline-incidents-section hidden class="space-y-3 rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
+        <div>
+            <h2 class="text-lg font-semibold text-slate-900">Laporan Tersimpan di Perangkat</h2>
+            <p class="text-sm text-slate-600">Laporan akan dikirim otomatis ketika koneksi internet kembali.</p>
+        </div>
+        <div data-offline-incidents-list class="space-y-3"></div>
+    </div>
 </div>
 
 <script>
