@@ -210,6 +210,7 @@ class GisMapDataService
             'risk_name' => $incident->riskLevel?->name ?? 'Belum dinilai',
             'risk_weight' => $weight,
             'heatmap_intensity' => min(1.0, round($weight / 4, 2)),
+            'forest_area_id' => $incident->forest_area_id,
             'forest_area_name' => $incident->forestArea?->name ?? 'Jawa Barat',
             'occurred_at' => $incident->occurred_at?->timezone(config('app.timezone'))->format('d M Y, H:i') ?? '—',
             'detail_url' => $detailUrl,

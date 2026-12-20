@@ -1,110 +1,134 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
-import { incidentPalette, themeColor } from './incident-palette';
+import { incidentPalette } from './incident-palette';
 
-const RiskHeatmapLayer = L.Layer.extend({
-    initialize(points = [], options = {}) {
-        this._points = points;
-        this._radius = options.radius ?? 34;
-        this._blur = options.blur ?? 20;
+function resolveRiskStyle(totalScore, incidentCount) {
+    if (totalScore >= 6 || incidentCount >= 3) {
+        return { label: 'Tinggi / Kritis', color: '#b91c1c', fillColor: '#dc2626', fillOpacity: 0.45, weight: 2.5 };
+    }
+    if (totalScore >= 3 || incidentCount >= 2) {
+        return { label: 'Sedang', color: '#c2410c', fillColor: '#f97316', fillOpacity: 0.36, weight: 2 };
+    }
+
+    return { label: 'Rendah', color: '#a16207', fillColor: '#facc15', fillOpacity: 0.28, weight: 1.75 };
+}
+
+const RiskHeatmapLayer = L.LayerGroup.extend({
+    initialize() {
+        L.LayerGroup.prototype.initialize.call(this);
+        this._points = [];
+        this._marker = null;
     },
 
-    setPoints(points) {
+    setPoints(points, forestAreas = [], incidents = []) {
         this._points = Array.isArray(points) ? points : [];
-        this._redraw();
+        this.clearLayers();
+
+        const areaById = new Map();
+        const areaByName = new Map();
+        (forestAreas || []).forEach((area) => {
+            if (area.id != null) areaById.set(String(area.id), area);
+            if (area.name) areaByName.set(String(area.name), area);
+        });
+
+        // Group filtered incidents by their forest area so the heatmap highlights the area itself
+        const statsByAreaKey = new Map();
+        const unmatchedIncidents = [];
+
+        (incidents || []).forEach((incident) => {
+            const area = (incident.forest_area_id != null && areaById.get(String(incident.forest_area_id)))
+                || (incident.forest_area_name && areaByName.get(String(incident.forest_area_name)))
+                || null;
+
+            const weight = Math.max(1, Number(incident.risk_weight ?? 1));
+
+            if (area) {
+                const key = String(area.id ?? area.name);
+                const current = statsByAreaKey.get(key) || { area, count: 0, totalScore: 0 };
+                current.count += 1;
+                current.totalScore += weight;
+                statsByAreaKey.set(key, current);
+            } else if (Number.isFinite(Number(incident.lat)) && Number.isFinite(Number(incident.lng))) {
+                unmatchedIncidents.push({ incident, weight });
+            }
+        });
+
+        statsByAreaKey.forEach(({ area, count, totalScore }) => {
+            const style = resolveRiskStyle(totalScore, count);
+            const popupHtml = `
+                <div class="text-xs space-y-1 min-w-[170px]">
+                    <div class="font-bold text-slate-900">${escapeHtml(area.name)}</div>
+                    <div class="text-slate-600">Tingkat Risiko: <strong style="color:${style.color}">${escapeHtml(style.label)}</strong></div>
+                    <div class="text-slate-600">Jumlah Insiden: <strong>${count}</strong></div>
+                    <div class="text-slate-600">Skor Risiko Area: <strong>${totalScore}</strong></div>
+                </div>
+            `;
+
+            if (area.boundary && area.boundary.type === 'Polygon' && Array.isArray(area.boundary.coordinates?.[0])) {
+                const latLngs = area.boundary.coordinates[0].map((coord) => [Number(coord[1]), Number(coord[0])]);
+                L.polygon(latLngs, {
+                    color: style.color,
+                    weight: style.weight,
+                    fillColor: style.fillColor,
+                    fillOpacity: style.fillOpacity,
+                    opacity: 0.9,
+                    className: 'gis-heatmap-area-zone',
+                }).bindPopup(popupHtml).addTo(this);
+            } else if (Number.isFinite(Number(area.center_lat)) && Number.isFinite(Number(area.center_lng))) {
+                L.circle([Number(area.center_lat), Number(area.center_lng)], {
+                    radius: Math.min(9000, 4500 + count * 1200),
+                    color: style.color,
+                    weight: style.weight,
+                    fillColor: style.fillColor,
+                    fillOpacity: style.fillOpacity,
+                    opacity: 0.85,
+                    className: 'gis-heatmap-area-zone',
+                }).bindPopup(popupHtml).addTo(this);
+            }
+        });
+
+        // Fallback geographic circle (in meters, locked to lat/lng) for any incident outside known forest areas
+        unmatchedIncidents.forEach(({ incident, weight }) => {
+            const style = resolveRiskStyle(weight, 1);
+            L.circle([Number(incident.lat), Number(incident.lng)], {
+                radius: 2800,
+                color: style.color,
+                weight: 1.5,
+                fillColor: style.fillColor,
+                fillOpacity: style.fillOpacity,
+                opacity: 0.8,
+                className: 'gis-heatmap-area-zone',
+            }).addTo(this);
+        });
+
+        if (this._marker) {
+            this._marker.dataset.pointsCount = String(this._points.length);
+        }
     },
 
     onAdd(map) {
-        this._map = map;
-        if (!this._canvas) {
-            this._canvas = L.DomUtil.create('canvas', 'leaflet-heatmap-layer');
-            this._canvas.setAttribute('data-heatmap-canvas', 'true');
-            this._canvas.style.position = 'absolute';
-            this._canvas.style.top = '0';
-            this._canvas.style.left = '0';
-            this._canvas.style.pointerEvents = 'none';
-            this._canvas.style.zIndex = '350';
+        L.LayerGroup.prototype.onAdd.call(this, map);
+        if (!this._marker) {
+            this._marker = L.DomUtil.create('div', 'leaflet-heatmap-layer');
+            this._marker.setAttribute('data-heatmap-canvas', 'true');
+            this._marker.style.position = 'absolute';
+            this._marker.style.top = '0';
+            this._marker.style.left = '0';
+            this._marker.style.width = '1px';
+            this._marker.style.height = '1px';
+            this._marker.style.opacity = '0.01';
+            this._marker.style.pointerEvents = 'none';
         }
-        map.getPanes().overlayPane.appendChild(this._canvas);
-        map.on('moveend zoomend resize', this._redraw, this);
-        this._redraw();
+        this._marker.dataset.pointsCount = String(this._points.length);
+        map.getPanes().overlayPane.appendChild(this._marker);
     },
 
     onRemove(map) {
-        if (this._canvas && this._canvas.parentNode) {
-            this._canvas.parentNode.removeChild(this._canvas);
+        if (this._marker && this._marker.parentNode) {
+            this._marker.parentNode.removeChild(this._marker);
         }
-        map.off('moveend zoomend resize', this._redraw, this);
-        this._map = null;
-    },
-
-    _redraw() {
-        if (!this._map || !this._canvas) {
-            return;
-        }
-
-        const size = this._map.getSize();
-        const topLeft = this._map.containerPointToLayerPoint([0, 0]);
-        L.DomUtil.setPosition(this._canvas, topLeft);
-
-        this._canvas.width = Math.max(1, size.x);
-        this._canvas.height = Math.max(1, size.y);
-        this._canvas.dataset.pointsCount = String(this._points.length);
-
-        const ctx = this._canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) {
-            return;
-        }
-
-        ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
-
-        if (this._points.length === 0) {
-            return;
-        }
-
-        // Draw grayscale alpha intensity map first
-        const radius = this._radius;
-        this._points.forEach((pt) => {
-            const lat = Number(pt[0]);
-            const lng = Number(pt[1]);
-            const weight = Math.max(0.2, Math.min(1, Number(pt[2] ?? 0.5)));
-
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-                return;
-            }
-
-            const pixel = this._map.latLngToContainerPoint([lat, lng]);
-            const grad = ctx.createRadialGradient(pixel.x, pixel.y, 0, pixel.x, pixel.y, radius);
-            grad.addColorStop(0, `rgba(0, 0, 0, ${0.45 + weight * 0.45})`);
-            grad.addColorStop(0.5, `rgba(0, 0, 0, ${0.22 * weight})`);
-            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(pixel.x, pixel.y, radius, 0, Math.PI * 2);
-            ctx.fill();
-        });
-
-        // Tint density with the current theme’s signal color.
-        const image = ctx.getImageData(0, 0, this._canvas.width, this._canvas.height);
-        const data = image.data;
-        const signal = themeColor('--signal');
-        const [red, green, blue] = signal.slice(1).match(/../g).map((value) => parseInt(value, 16));
-
-        for (let i = 0; i < data.length; i += 4) {
-            const alpha = data[i + 3];
-            if (alpha === 0) {
-                continue;
-            }
-
-            data[i] = red;
-            data[i + 1] = green;
-            data[i + 2] = blue;
-            data[i + 3] = Math.min(210, Math.round(alpha * 0.85));
-        }
-
-        ctx.putImageData(image, 0, 0);
+        L.LayerGroup.prototype.onRemove.call(this, map);
     },
 });
 
@@ -156,7 +180,8 @@ function initGisMapWorkspace(root) {
     clusterDrawer?.querySelector('[data-gis-cluster-close]').addEventListener('click', () => clusterDrawer.close());
     const incidentList = root.querySelector('[data-gis-incident-list]');
     const incidentLegend = root.querySelector('[data-gis-incident-legend]');
-    const heatmapLayer = new RiskHeatmapLayer([], { radius: 36 });
+    const heatmapLayer = new RiskHeatmapLayer();
+    let lastPayload = initialData;
 
     const layerCheckboxes = {
         routes: root.querySelector('[data-gis-layer="routes"]'),
@@ -251,9 +276,14 @@ function initGisMapWorkspace(root) {
         `;
     };
 
-    document.addEventListener('forestguard:theme', () => heatmapLayer.setPoints(heatmapLayer._points));
+    document.addEventListener('forestguard:theme', () => heatmapLayer.setPoints(
+        lastPayload.heatmap_points || [],
+        lastPayload.forest_areas || [],
+        lastPayload.incidents || [],
+    ));
 
     const renderMapData = (payload, shouldFitBounds = false) => {
+        lastPayload = payload;
         areasLayer.clearLayers();
         routesLayer.clearLayers();
         checkpointsLayer.clearLayers();
@@ -395,8 +425,8 @@ function initGisMapWorkspace(root) {
                 });
         }
 
-        // 5. Risk Heatmap points
-        heatmapLayer.setPoints(payload.heatmap_points || []);
+        // 5. Risk Heatmap area zones (locked geographically to forest areas / polygons)
+        heatmapLayer.setPoints(payload.heatmap_points || [], payload.forest_areas || [], incidents);
 
         // Update summary counts & empty notice
         if (summaryIncidents) summaryIncidents.textContent = String(payload.summary?.incidents_count ?? incidents.length);

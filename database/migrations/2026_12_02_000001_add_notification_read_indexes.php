@@ -15,6 +15,12 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (Schema::getConnection()->getDriverName() === 'mysql' && ! Schema::hasIndex('notifications', 'notifications_user_id_foreign')) {
+            Schema::table('notifications', function (Blueprint $table): void {
+                $table->index('user_id', 'notifications_user_id_foreign');
+            });
+        }
+
         Schema::table('notifications', function (Blueprint $table): void {
             $table->dropIndex('notifications_user_read_created_index');
         });
