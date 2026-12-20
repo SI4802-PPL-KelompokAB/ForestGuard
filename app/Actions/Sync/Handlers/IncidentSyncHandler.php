@@ -50,9 +50,9 @@ class IncidentSyncHandler implements SyncEntityHandler
         $validator = Validator::make($data, $requestRules->rules(), $requestRules->messages());
 
         if ($validator->fails()) {
-            return SyncResult::failed($validator->errors()->first(), 422, false, [
+            return SyncResult::failed($validator->errors()->first(), ['meta' => [
                 'errors' => $validator->errors()->toArray(),
-            ]);
+            ]]);
         }
 
         $incident = $this->storeIncidentReport->handle($ranger, $validator->validated(), $photo);
@@ -76,8 +76,8 @@ class IncidentSyncHandler implements SyncEntityHandler
             return null;
         }
 
-        if ((int) $existing->reporter_id !== (int) $ranger->id) {
-            return SyncResult::failed('Anda tidak memiliki izin mengakses laporan milik pengguna lain.', 403, false);
+        if (! $existing->isReportedBy($ranger)) {
+            return SyncResult::failed('Anda tidak memiliki izin mengakses laporan milik pengguna lain.', ['httpStatus' => 403]);
         }
 
         return SyncResult::duplicate($existing->id, 'Laporan insiden sudah pernah disinkronkan.', [
@@ -100,8 +100,8 @@ class IncidentSyncHandler implements SyncEntityHandler
                 return SyncResult::parentMissing('Observasi sumber belum tersinkronisasi di server.');
             }
             $patrol = $sourceObs->patrol;
-            if ($patrol && (int) $patrol->ranger_id !== (int) $ranger->id) {
-                return SyncResult::failed('Anda tidak memiliki izin menautkan observasi milik Ranger lain.', 403, false);
+            if ($patrol && ! $patrol->isOwnedBy($ranger)) {
+                return SyncResult::failed('Anda tidak memiliki izin menautkan observasi milik Ranger lain.', ['httpStatus' => 403]);
             }
             $payload['patrol_id'] = $patrol?->id;
 
@@ -113,8 +113,8 @@ class IncidentSyncHandler implements SyncEntityHandler
             if (! $patrol && ! empty($payload['patrol_client_uuid'])) {
                 return SyncResult::parentMissing('Patroli terkait laporan belum tersedia di server.');
             }
-            if ($patrol && (int) $patrol->ranger_id !== (int) $ranger->id) {
-                return SyncResult::failed('Anda tidak memiliki izin menautkan laporan ke patroli milik Ranger lain.', 403, false);
+            if ($patrol && ! $patrol->isOwnedBy($ranger)) {
+                return SyncResult::failed('Anda tidak memiliki izin menautkan laporan ke patroli milik Ranger lain.', ['httpStatus' => 403]);
             }
             if ($patrol) {
                 $payload['patrol_id'] = $patrol->id;

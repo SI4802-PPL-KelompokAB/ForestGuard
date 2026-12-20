@@ -119,11 +119,11 @@ class ImageProcessorTest extends TestCase
         file_put_contents($tempFile, 'temporary_test_data');
         $this->assertFileExists($tempFile);
 
-        $processed = new ProcessedImage(
-            tempPath: $tempFile,
-            mimeType: 'image/jpeg',
-            fileSize: 19,
-        );
+        $processed = new ProcessedImage([
+            'temp_path' => $tempFile,
+            'mime_type' => 'image/jpeg',
+            'file_size' => 19,
+        ]);
 
         // First call removes file
         $processed->cleanup();

@@ -34,4 +34,9 @@ class PatrolTrack extends Model
     {
         return $this->belongsTo(Patrol::class);
     }
+
+    public function isOwnedBy(User $ranger): bool
+    {
+        return $this->patrol?->isOwnedBy($ranger) ?? false;
+    }
 }

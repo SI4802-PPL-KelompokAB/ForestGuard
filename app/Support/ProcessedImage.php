@@ -7,25 +7,35 @@ use Carbon\CarbonImmutable;
 class ProcessedImage
 {
     /**
-     * @param  string  $tempPath  Path ke berkas sementara hasil kompresi
-     * @param  string  $mimeType  Tipe MIME berkas gambar ('image/jpeg' atau 'image/png')
-     * @param  int  $fileSize  Ukuran berkas dalam bytes
-     * @param  float|null  $latitude  Koordinat latitude yang diekstrak dari EXIF
-     * @param  float|null  $longitude  Koordinat longitude yang diekstrak dari EXIF
-     * @param  CarbonImmutable|null  $capturedAt  Waktu pengambilan foto dari EXIF
-     * @param  int|null  $width  Lebar gambar dalam piksel
-     * @param  int|null  $height  Tinggi gambar dalam piksel
+     * @param  array{temp_path: string, mime_type: string, file_size: int, latitude?: float|null, longitude?: float|null, captured_at?: CarbonImmutable|null, width?: int|null, height?: int|null}  $attributes
      */
-    public function __construct(
-        public readonly string $tempPath,
-        public readonly string $mimeType,
-        public readonly int $fileSize,
-        public readonly ?float $latitude = null,
-        public readonly ?float $longitude = null,
-        public readonly ?CarbonImmutable $capturedAt = null,
-        public readonly ?int $width = null,
-        public readonly ?int $height = null,
-    ) {}
+    public function __construct(array $attributes)
+    {
+        $this->tempPath = $attributes['temp_path'];
+        $this->mimeType = $attributes['mime_type'];
+        $this->fileSize = $attributes['file_size'];
+        $this->latitude = $attributes['latitude'] ?? null;
+        $this->longitude = $attributes['longitude'] ?? null;
+        $this->capturedAt = $attributes['captured_at'] ?? null;
+        $this->width = $attributes['width'] ?? null;
+        $this->height = $attributes['height'] ?? null;
+    }
+
+    public readonly string $tempPath;
+
+    public readonly string $mimeType;
+
+    public readonly int $fileSize;
+
+    public readonly ?float $latitude;
+
+    public readonly ?float $longitude;
+
+    public readonly ?CarbonImmutable $capturedAt;
+
+    public readonly ?int $width;
+
+    public readonly ?int $height;
 
     /**
      * Ekstensi berkas yang sesuai dengan MIME yang benar-benar disimpan.

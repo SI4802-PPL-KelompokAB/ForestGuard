@@ -54,7 +54,7 @@ class PatrolCheckpointSyncHandler implements SyncEntityHandler
         return DB::transaction(function () use ($ranger, $patrol, $payload): SyncResult {
             $planned = $this->resolvePlannedCheckpoint($patrol, $payload);
             if (! $planned) {
-                return SyncResult::failed('Checkpoint penugasan tidak ditemukan pada patroli ini.', 422, false);
+                return SyncResult::failed('Checkpoint penugasan tidak ditemukan pada patroli ini.');
             }
 
             $locked = PatrolCheckpoint::query()->whereKey($planned->id)->lockForUpdate()->firstOrFail();

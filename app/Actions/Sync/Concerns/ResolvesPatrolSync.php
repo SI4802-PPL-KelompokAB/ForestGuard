@@ -24,7 +24,7 @@ trait ResolvesPatrolSync
         ], $extraRules));
 
         if ($validator->fails()) {
-            return SyncResult::failed($validator->errors()->first(), 422, false);
+            return SyncResult::failed($validator->errors()->first());
         }
 
         return null;
@@ -43,7 +43,7 @@ trait ResolvesPatrolSync
         }
 
         if ((int) $patrol->ranger_id !== (int) $ranger->id) {
-            return SyncResult::failed($forbiddenMessage, 403, false);
+            return SyncResult::failed($forbiddenMessage, ['httpStatus' => 403]);
         }
 
         if ($patrol->status === PatrolStatus::Assigned) {

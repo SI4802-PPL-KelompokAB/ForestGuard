@@ -48,6 +48,30 @@ class Incident extends Model
         return $this->belongsTo(User::class, 'reporter_id');
     }
 
+    public function isReportedBy(User $user): bool
+    {
+        return (int) $this->reporter_id === (int) $user->id;
+    }
+
+    public function hasValidCoordinates(): bool
+    {
+        return is_numeric($this->latitude)
+            && is_numeric($this->longitude)
+            && (float) $this->latitude >= -90
+            && (float) $this->latitude <= 90
+            && (float) $this->longitude >= -180
+            && (float) $this->longitude <= 180;
+    }
+
+    /** @return array{0: ?float, 1: ?float} */
+    public function coordinates(): array
+    {
+        return [
+            $this->latitude !== null ? (float) $this->latitude : null,
+            $this->longitude !== null ? (float) $this->longitude : null,
+        ];
+    }
+
     public function incidentType(): BelongsTo
     {
         return $this->belongsTo(IncidentType::class);

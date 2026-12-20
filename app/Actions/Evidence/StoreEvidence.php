@@ -27,25 +27,18 @@ class StoreEvidence
      * @throws ValidationException
      * @throws Throwable
      */
-    public function handle(
-        Incident|Observation|InvestigationUpdate $parent,
-        UploadedFile $file,
-        User $uploader,
-        ?string $clientUuid = null,
-        ?float $browserLatitude = null,
-        ?float $browserLongitude = null,
-        string $fileField = 'photo'
-    ): Evidence {
-        $this->validateUploaderStatus($uploader);
+    public function handle(EvidenceUploadData $data): Evidence
+    {
+        $this->validateUploaderStatus($data->uploader);
 
-        $existing = $this->findExistingByClientUuid($clientUuid);
+        $existing = $this->findExistingByClientUuid($data->clientUuid);
         if ($existing !== null) {
             return $existing;
         }
 
-        $processed = $this->processImage($file, $fileField);
+        $processed = $this->processImage($data->file, $data->fileField);
 
-        return $this->storeEvidenceWithRollback($parent, $uploader, $clientUuid, $browserLatitude, $browserLongitude, $processed);
+        return $this->storeEvidenceWithRollback($data, $processed);
     }
 
     private function validateUploaderStatus(User $uploader): void
@@ -55,53 +48,28 @@ class StoreEvidence
         }
     }
 
-    private function storeEvidenceWithRollback(
-        Incident|Observation|InvestigationUpdate $parent,
-        User $uploader,
-        ?string $clientUuid,
-        ?float $browserLatitude,
-        ?float $browserLongitude,
-        ProcessedImage $processed
-    ): Evidence {
+    private function storeEvidenceWithRollback(EvidenceUploadData $data, ProcessedImage $processed): Evidence
+    {
         try {
-            [$finalLatitude, $finalLongitude] = $this->resolveCoordinates(
-                $processed,
-                $parent,
-                $browserLatitude,
-                $browserLongitude
-            );
+            [$finalLatitude, $finalLongitude] = $this->resolveCoordinates($processed, $data);
 
-            return $this->uploadAndPersistEvidence($parent, $uploader, $clientUuid, $processed, $finalLatitude, $finalLongitude);
+            return $this->uploadAndPersistEvidence($data, $processed, $finalLatitude, $finalLongitude);
         } finally {
             $processed->cleanup();
         }
     }
 
-    private function uploadAndPersistEvidence(
-        Incident|Observation|InvestigationUpdate $parent,
-        User $uploader,
-        ?string $clientUuid,
-        ProcessedImage $processed,
-        ?float $finalLatitude,
-        ?float $finalLongitude
-    ): Evidence {
+    private function uploadAndPersistEvidence(EvidenceUploadData $data, ProcessedImage $processed, ?float $finalLatitude, ?float $finalLongitude): Evidence
+    {
         $diskName = config('filesystems.evidence_disk', 's3');
         $disk = Storage::disk($diskName);
         $filePath = $this->generateStoragePath($processed->extension());
         $uploadAttempted = false;
 
         try {
-            $this->uploadToPrivateStorage($disk, $diskName, $filePath, $processed->tempPath, $uploadAttempted);
+            $uploadAttempted = $this->uploadToPrivateStorage($disk, $diskName, $filePath, $processed->tempPath);
 
-            return $this->persistEvidenceRecord(
-                $parent,
-                $uploader,
-                $clientUuid,
-                $filePath,
-                $processed,
-                $finalLatitude,
-                $finalLongitude
-            );
+            return $this->persistEvidenceRecord($data, $filePath, $processed, $finalLatitude, $finalLongitude);
         } catch (Throwable $e) {
             if ($uploadAttempted) {
                 $this->rollbackUploadedFile($disk, $filePath);
@@ -139,21 +107,17 @@ class StoreEvidence
      *
      * @return array{0: ?float, 1: ?float}
      */
-    private function resolveCoordinates(
-        ProcessedImage $processed,
-        Incident|Observation|InvestigationUpdate $parent,
-        ?float $browserLatitude,
-        ?float $browserLongitude
-    ): array {
+    private function resolveCoordinates(ProcessedImage $processed, EvidenceUploadData $data): array
+    {
         if ($processed->latitude !== null && $processed->longitude !== null) {
             return [$processed->latitude, $processed->longitude];
         }
 
-        if ($browserLatitude !== null && $browserLongitude !== null) {
-            return [(float) $browserLatitude, (float) $browserLongitude];
+        if ($data->browserLatitude !== null && $data->browserLongitude !== null) {
+            return [(float) $data->browserLatitude, (float) $data->browserLongitude];
         }
 
-        return $this->resolveParentCoordinates($parent);
+        return $this->resolveParentCoordinates($data->parent);
     }
 
     private function generateStoragePath(string $extension): string
@@ -170,14 +134,14 @@ class StoreEvidence
         string $diskName,
         string $filePath,
         string $tempPath,
-        bool &$uploadAttempted
-    ): void {
+    ): bool {
         $stream = $this->openTempFile($tempPath);
 
         try {
-            $uploadAttempted = true;
             $this->putFileToStorage($disk, $filePath, $stream);
             $this->enforcePrivateVisibility($disk, $diskName, $filePath);
+
+            return true;
         } finally {
             if (is_resource($stream)) {
                 fclose($stream);
@@ -216,62 +180,25 @@ class StoreEvidence
         }
     }
 
-    private function persistEvidenceRecord(
-        Incident|Observation|InvestigationUpdate $parent,
-        User $uploader,
-        ?string $clientUuid,
-        string $filePath,
-        ProcessedImage $processed,
-        ?float $latitude,
-        ?float $longitude
-    ): Evidence {
-        return DB::transaction(fn () => $this->createEvidenceRecord(
-            $parent,
-            $uploader,
-            $clientUuid,
-            $filePath,
-            $processed,
-            $latitude,
-            $longitude
-        ));
+    private function persistEvidenceRecord(EvidenceUploadData $data, string $filePath, ProcessedImage $processed, ?float $latitude, ?float $longitude): Evidence
+    {
+        return DB::transaction(fn () => $this->createEvidenceRecord($data, $filePath, $processed, $latitude, $longitude));
     }
 
-    private function createEvidenceRecord(
-        Incident|Observation|InvestigationUpdate $parent,
-        User $uploader,
-        ?string $clientUuid,
-        string $filePath,
-        ProcessedImage $processed,
-        ?float $latitude,
-        ?float $longitude
-    ): Evidence {
-        return Evidence::query()->create($this->buildEvidenceAttributes(
-            $parent,
-            $uploader,
-            $clientUuid,
-            $filePath,
-            $processed,
-            $latitude,
-            $longitude
-        ));
+    private function createEvidenceRecord(EvidenceUploadData $data, string $filePath, ProcessedImage $processed, ?float $latitude, ?float $longitude): Evidence
+    {
+        return Evidence::query()->create($this->buildEvidenceAttributes($data, $filePath, $processed, $latitude, $longitude));
     }
 
     /**
      * @return array<string, mixed>
      */
-    private function buildEvidenceAttributes(
-        Incident|Observation|InvestigationUpdate $parent,
-        User $uploader,
-        ?string $clientUuid,
-        string $filePath,
-        ProcessedImage $processed,
-        ?float $latitude,
-        ?float $longitude
-    ): array {
+    private function buildEvidenceAttributes(EvidenceUploadData $data, string $filePath, ProcessedImage $processed, ?float $latitude, ?float $longitude): array
+    {
         return [
-            'client_uuid' => $clientUuid ?: (string) Str::uuid(),
-            ...$this->resolveParentRelationships($parent),
-            'uploaded_by' => $uploader->id,
+            'client_uuid' => $data->clientUuid ?: (string) Str::uuid(),
+            ...$this->resolveParentRelationships($data->parent),
+            'uploaded_by' => $data->uploader->id,
             'file_path' => $filePath,
             ...$this->buildFileMetadata($processed),
             'latitude' => $latitude,
@@ -319,23 +246,6 @@ class StoreEvidence
      */
     private function resolveParentCoordinates(Incident|Observation|InvestigationUpdate $parent): array
     {
-        if ($parent instanceof Incident || $parent instanceof Observation) {
-            $lat = $parent->latitude !== null ? (float) $parent->latitude : null;
-            $lon = $parent->longitude !== null ? (float) $parent->longitude : null;
-
-            return [$lat, $lon];
-        }
-
-        if ($parent instanceof InvestigationUpdate) {
-            $incident = $parent->incident;
-            if ($incident !== null) {
-                $lat = $incident->latitude !== null ? (float) $incident->latitude : null;
-                $lon = $incident->longitude !== null ? (float) $incident->longitude : null;
-
-                return [$lat, $lon];
-            }
-        }
-
-        return [null, null];
+        return $parent->coordinates();
     }
 }

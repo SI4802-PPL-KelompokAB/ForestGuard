@@ -64,7 +64,7 @@ class IncidentClusteringService
             ->orderBy('id')
             ->lockForUpdate()
             ->get()
-            ->filter(fn (Incident $incident): bool => $this->hasValidCoordinates($incident))
+            ->filter(fn (Incident $incident): bool => $incident->hasValidCoordinates())
             ->values();
     }
 
@@ -288,13 +288,4 @@ class IncidentClusteringService
         ];
     }
 
-    private function hasValidCoordinates(Incident $incident): bool
-    {
-        return is_numeric($incident->latitude)
-            && is_numeric($incident->longitude)
-            && (float) $incident->latitude >= -90
-            && (float) $incident->latitude <= 90
-            && (float) $incident->longitude >= -180
-            && (float) $incident->longitude <= 180;
-    }
 }

@@ -3,6 +3,7 @@
 namespace App\Actions\Sync\Handlers;
 
 use App\Actions\Evidence\StoreEvidence;
+use App\Actions\Evidence\EvidenceUploadData;
 use App\Actions\Sync\Contracts\SyncEntityHandler;
 use App\Actions\Sync\SyncResult;
 use App\Http\Requests\StoreEvidenceRequest;
@@ -31,7 +32,7 @@ class EvidenceSyncHandler implements SyncEntityHandler
         $existing = Evidence::query()->where('client_uuid', $clientUuid)->first();
         if ($existing) {
             if ((int) $existing->uploaded_by !== (int) $ranger->id) {
-                return SyncResult::failed('Anda tidak memiliki izin mengakses bukti foto milik pengguna lain.', 403, false);
+                return SyncResult::failed('Anda tidak memiliki izin mengakses bukti foto milik pengguna lain.', ['httpStatus' => 403]);
             }
 
             return SyncResult::duplicate($existing->id, 'Bukti foto sudah pernah disinkronkan.');
@@ -44,7 +45,7 @@ class EvidenceSyncHandler implements SyncEntityHandler
         }
 
         if (! $this->isOwnedByRanger($parent, $ranger)) {
-            return SyncResult::failed('Anda tidak memiliki izin mengunggah bukti ke entitas milik Ranger lain.', 403, false);
+            return SyncResult::failed('Anda tidak memiliki izin mengunggah bukti ke entitas milik Ranger lain.', ['httpStatus' => 403]);
         }
 
         $data = [
@@ -61,23 +62,22 @@ class EvidenceSyncHandler implements SyncEntityHandler
         $requestRules->withValidator($validator);
 
         if ($validator->fails()) {
-            return SyncResult::failed($validator->errors()->first(), 422, false, [
+            return SyncResult::failed($validator->errors()->first(), ['meta' => [
                 'errors' => $validator->errors()->toArray(),
-            ]);
+            ]]);
         }
 
         /** @var UploadedFile $validatedPhoto */
         $validatedPhoto = $photo;
 
-        $evidence = $this->storeEvidence->handle(
-            $parent,
-            $validatedPhoto,
-            $ranger,
-            $clientUuid,
-            isset($payload['latitude']) ? (float) $payload['latitude'] : null,
-            isset($payload['longitude']) ? (float) $payload['longitude'] : null,
-            'photo',
-        );
+        $evidence = $this->storeEvidence->handle(new EvidenceUploadData([
+            'parent' => $parent,
+            'file' => $validatedPhoto,
+            'uploader' => $ranger,
+            'client_uuid' => $clientUuid,
+            'browser_latitude' => isset($payload['latitude']) ? (float) $payload['latitude'] : null,
+            'browser_longitude' => isset($payload['longitude']) ? (float) $payload['longitude'] : null,
+        ]));
 
         return SyncResult::synced($evidence->id, 'Bukti foto berhasil disinkronkan.');
     }
@@ -105,14 +105,14 @@ class EvidenceSyncHandler implements SyncEntityHandler
     private function isOwnedByRanger(Incident|Observation|InvestigationUpdate $parent, User $ranger): bool
     {
         if ($parent instanceof Observation) {
-            return (int) $parent->patrol?->ranger_id === (int) $ranger->id;
+            return $parent->isOwnedBy($ranger);
         }
 
         if ($parent instanceof Incident) {
-            return (int) $parent->reporter_id === (int) $ranger->id
-                || (int) $parent->patrol?->ranger_id === (int) $ranger->id;
+            return $parent->isReportedBy($ranger)
+                || $parent->patrol?->isOwnedBy($ranger) === true;
         }
 
-        return (int) $parent->ranger_id === (int) $ranger->id;
+        return $parent->isOwnedBy($ranger);
     }
 }

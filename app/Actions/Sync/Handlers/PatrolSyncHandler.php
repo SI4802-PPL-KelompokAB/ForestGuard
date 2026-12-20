@@ -28,14 +28,14 @@ class PatrolSyncHandler implements SyncEntityHandler
             return SyncResult::parentMissing('Patroli tidak ditemukan di server.');
         }
 
-        if ((int) $patrol->ranger_id !== (int) $ranger->id) {
-            return SyncResult::failed('Anda tidak memiliki izin untuk menyinkronkan patroli milik Ranger lain.', 403, false);
+        if (! $patrol->isOwnedBy($ranger)) {
+            return SyncResult::failed('Anda tidak memiliki izin untuk menyinkronkan patroli milik Ranger lain.', ['httpStatus' => 403]);
         }
 
         $targetValue = $this->resolveTargetStatus($entityType, $payload);
         $target = $targetValue ? PatrolStatus::tryFrom($targetValue) : null;
         if (! $target || ! in_array($target, [PatrolStatus::InProgress, PatrolStatus::Completed], true)) {
-            return SyncResult::failed('Status transisi patroli tidak valid.', 422, false);
+            return SyncResult::failed('Status transisi patroli tidak valid.');
         }
 
         return DB::transaction(function () use ($ranger, $patrol, $target, $payload): SyncResult {
@@ -72,8 +72,7 @@ class PatrolSyncHandler implements SyncEntityHandler
         if ($otherActive) {
             return SyncResult::failed(
                 "Selesaikan patroli yang sedang berlangsung ({$otherActive->code}) sebelum memulai tugas lain.",
-                409,
-                false,
+                ['httpStatus' => 409],
             );
         }
 
