@@ -1,5 +1,11 @@
 export const DB_VERSION = 2;
 
+let storageRole = 'ranger';
+
+export function setStorageRole(role) {
+    storageRole = role === 'citizen' ? 'citizen' : 'ranger';
+}
+
 export const OFFLINE_STORES = {
     PATROLS: 'patrols',
     PATROL_CHECKPOINTS: 'patrol_checkpoints',
@@ -14,10 +20,10 @@ export const OFFLINE_STORES = {
 export function getDatabaseName(userId) {
     const normalized = Number(userId);
     if (!Number.isInteger(normalized) || normalized <= 0) {
-        throw new Error('User ID Ranger tidak valid untuk penyimpanan offline.');
+        throw new Error('User ID tidak valid untuk penyimpanan offline.');
     }
 
-    return `forestguard_ranger_u${normalized}`;
+    return `forestguard_${storageRole}_u${normalized}`;
 }
 
 export function requestToPromise(request) {
