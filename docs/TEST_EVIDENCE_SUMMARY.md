@@ -58,7 +58,7 @@ php artisan dusk --filter="Pbi14|Pbi16|Pbi29"
 
 ---
 
-### PBI-29: Dashboard (5 Tests)
+### PBI-29: Dashboard (6 Tests)
 
 | Test ID | Test Case | Status |
 |---------|-----------|--------|

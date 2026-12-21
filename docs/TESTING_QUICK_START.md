@@ -45,7 +45,7 @@ php artisan dusk --filter="Pbi14"
 # PBI-16: Case Resolution (4 tests)
 php artisan dusk --filter="Pbi16"
 
-# PBI-29: Dashboard (5 tests)
+# PBI-29: Dashboard (6 tests)
 php artisan dusk --filter="Pbi29"
 ```
 
