@@ -4,7 +4,7 @@
 
 Dokumentasi ini mencakup implementasi dan hasil automated testing untuk PBI-14 (Incident Assignment), PBI-16 (Case Resolution), dan PBI-29 (Dashboard) menggunakan Laravel Dusk.
 
-**Status:** ✅ **14/14 tests PASSED** (43 assertions)
+**Status:** ✅ **15/15 tests PASSED** (90 assertions)
 
 **Tanggal:** 21 Desember 2026
 
@@ -345,6 +345,7 @@ QUEUE_CONNECTION=sync
 | TC29-03 | `test_tc29_03_admin_can_view_empty_cluster_gracefully` | Edge Case | Handle empty cluster gracefully |
 | TC29-04 | `test_tc29_04_empty_period_shows_empty_messages_gracefully` | Edge Case | Handle empty period gracefully |
 | TC29-05 | `test_tc29_05_dashboard_period_filter_renders_within_three_seconds` | Performance | NFR-13: Render ≤ 3 seconds |
+| TC29-06 | `test_tc29_06_no_all_option_in_period_dropdowns` | Constraint | Tidak ada opsi "Semua" atau empty |
 
 ### Detailed Test Steps
 
@@ -479,6 +480,35 @@ QUEUE_CONNECTION=sync
 
 ---
 
+#### TC29-06: Constraint - No "Semua" Option
+
+**Precondition:**
+- Login sebagai admin
+
+**Test Steps:**
+1. Admin login
+2. Navigate to dashboard
+3. Wait for page load
+4. Inspect #year dropdown options
+5. Verify no option dengan value="" atau text "Semua"
+6. Inspect #month dropdown options
+7. Verify no option dengan value="" atau text "Semua"
+8. Verify both dropdowns have selected values (not empty)
+
+**Expected Output:**
+- Year dropdown: Semua option punya value yang valid (tidak empty)
+- Month dropdown: Semua option punya value yang valid (tidak empty)
+- Tidak ada option dengan text "Semua" (case-insensitive)
+- Both dropdowns have default selected values
+
+**Expected Behavior:**
+- TR-18 terpenuhi: wajib pilih periode spesifik
+- Tidak ada opsi "All" atau empty yang bisa bypass filter
+
+**Test Result:** ✅ PASSED (47 assertions)
+
+---
+
 ## Test Execution Results
 
 ### Full Test Suite Run
@@ -490,20 +520,13 @@ php artisan dusk --filter="Pbi14|Pbi16|Pbi29"
 
 **Output:**
 ```
-Warning: TTY mode is not supported on Windows platform.
-DevTools listening on ws://127.0.0.1:64935/devtools/browser/258914da-0869-4c75-ad84-2005de288bc4
-Created TensorFlow Lite XNNPACK delegate for CPU.
-DevTools listening on ws://127.0.0.1:49803/devtools/browser/ab357b6d-fe1f-4e4b-9d5d-a30453a250f9
-Created TensorFlow Lite XNNPACK delegate for CPU.
-DevTools listening on ws://127.0.0.1:54550/devtools/browser/526317ad-1f4a-42a1-bbe5-a572eb6b5b28
-Created TensorFlow Lite XNNPACK delegate for CPU.
-{"tool":"phpunit","result":"passed","tests":14,"passed":14,"assertions":43,"duration_ms":165630}
+{"tool":"phpunit","result":"passed","tests":15,"passed":15,"assertions":90,"duration_ms":180973}
 ```
 
 **Summary:**
-- ✅ **Tests:** 14/14 passed
-- ✅ **Assertions:** 43/43 passed
-- ✅ **Duration:** 165.63 seconds (~2.76 minutes)
+- ✅ **Tests:** 15/15 passed
+- ✅ **Assertions:** 90/90 passed
+- ✅ **Duration:** 180.97 seconds (~3.02 minutes)
 - ✅ **Success Rate:** 100%
 
 ### Individual PBI Results
@@ -528,9 +551,9 @@ php artisan dusk --filter="Pbi16"
 ```bash
 php artisan dusk --filter="Pbi29"
 ```
-- **Result:** ✅ 5/5 tests PASSED
-- **Assertions:** 19/19 passed
-- **Duration:** 54.06 seconds
+- **Result:** ✅ 6/6 tests PASSED
+- **Assertions:** 66/66 passed
+- **Duration:** ~60 seconds
 
 ---
 
@@ -622,9 +645,9 @@ private function resetTestIncidents(): void
 |---|---|---|---|
 | PBI-14 | 5/5 | 100% | ✅ Complete |
 | PBI-16 | 4/4 | 100% | ✅ Complete |
-| PBI-29 | 5/5 | 100% | ✅ Complete |
+| PBI-29 | 6/6 | 100% | ✅ Complete |
 
-**Total:** 14 test cases, 100% coverage, all passing
+**Total:** 15 test cases, 100% coverage, all passing
 
 ---
 

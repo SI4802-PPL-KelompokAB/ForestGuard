@@ -17,15 +17,15 @@ php artisan dusk --filter="Pbi14|Pbi16|Pbi29"
 
 **Test Results:**
 ```
-{"tool":"phpunit","result":"passed","tests":14,"passed":14,"assertions":43,"duration_ms":174901}
+{"tool":"phpunit","result":"passed","tests":15,"passed":15,"assertions":90,"duration_ms":180973}
 ```
 
 **Interpretation:**
 - ✅ **Status:** PASSED
-- ✅ **Total Tests:** 14 tests executed
-- ✅ **Passed:** 14 tests (100% success rate)
-- ✅ **Assertions:** 43 assertions verified
-- ✅ **Duration:** 174.9 seconds (2 minutes 55 seconds)
+- ✅ **Total Tests:** 15 tests executed
+- ✅ **Passed:** 15 tests (100% success rate)
+- ✅ **Assertions:** 90 assertions verified
+- ✅ **Duration:** 180.9 seconds (3 minutes 1 second)
 
 ---
 
@@ -67,8 +67,9 @@ php artisan dusk --filter="Pbi14|Pbi16|Pbi29"
 | TC29-03 | Handle empty cluster gracefully | ✅ PASSED |
 | TC29-04 | Handle empty period gracefully | ✅ PASSED |
 | TC29-05 | Performance: Render ≤ 3 seconds (NFR-13) | ✅ PASSED |
+| TC29-06 | Constraint: No "Semua" or empty option in dropdowns | ✅ PASSED |
 
-**Result:** 5/5 tests PASSED (19 assertions)
+**Result:** 6/6 tests PASSED (66 assertions)
 
 ---
 
@@ -112,10 +113,10 @@ php artisan dusk --filter="Pbi14|Pbi16|Pbi29"
 
 | Metric | Value | Status |
 |--------|-------|--------|
-| Test Coverage | 100% (14/14 test cases) | ✅ |
-| Success Rate | 100% (14/14 passed) | ✅ |
-| Assertion Coverage | 43 assertions verified | ✅ |
-| Execution Time | 174.9 seconds | ✅ |
+| Test Coverage | 100% (15/15 test cases) | ✅ |
+| Success Rate | 100% (15/15 passed) | ✅ |
+| Assertion Coverage | 90 assertions verified | ✅ |
+| Execution Time | 180.9 seconds | ✅ |
 | Reusability | Fully reusable | ✅ |
 | Data Isolation | Isolated test DB | ✅ |
 
@@ -295,7 +296,7 @@ php artisan dusk --filter="Pbi14|Pbi16|Pbi29"
 **Status:** COMPLETE ✅
 
 **Summary:**
-- 14/14 tests implemented and passing
+- 15/15 tests implemented and passing
 - Full documentation provided
 - Reusable test data approach
 - Ready for Sprint 2 submission

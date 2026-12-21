@@ -23,9 +23,9 @@ php artisan dusk --filter="Pbi14|Pbi16|Pbi29"
 
 **Expected Result:**
 ```
-✅ 14 tests passed
-✅ 43 assertions passed
-✅ Duration: ~175 seconds
+✅ 15 tests passed
+✅ 90 assertions passed
+✅ Duration: ~181 seconds
 ```
 
 ---
@@ -126,8 +126,8 @@ php artisan migrate:fresh --seed --env=testing
 |-----|-------|----------|
 | PBI-14 | 5 | ✅ 100% |
 | PBI-16 | 4 | ✅ 100% |
-| PBI-29 | 5 | ✅ 100% |
-| **Total** | **14** | **✅ 100%** |
+| PBI-29 | 6 | ✅ 100% |
+| **Total** | **15** | **✅ 100%** |
 
 ---
 

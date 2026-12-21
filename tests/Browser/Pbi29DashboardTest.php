@@ -165,4 +165,43 @@ class Pbi29DashboardTest extends DuskTestCase
             $this->assertLessThanOrEqual(3000, $duration);
         });
     }
+
+    /** TC-PBI29-06: Constraint - No "Semua" option in dropdowns */
+    public function test_tc29_06_no_all_option_in_period_dropdowns(): void
+    {
+        $this->browse(function (Browser $browser): void {
+            $browser->loginAsAdmin()
+                ->visitRoute('admin.dashboard')
+                ->waitForText('Dasbor Pemantauan');
+
+            // Verify year dropdown has no empty or "Semua" option
+            $yearOptions = $browser->elements('#year option');
+            foreach ($yearOptions as $option) {
+                $value = $option->getAttribute('value');
+                $text = $option->getText();
+                
+                $this->assertNotEmpty($value, 'Year dropdown should not have empty value option');
+                $this->assertNotEquals('', $value, 'Year dropdown should not have empty string value');
+                $this->assertStringNotContainsStringIgnoringCase('semua', $text, 'Year dropdown should not have "Semua" option');
+            }
+
+            // Verify month dropdown has no empty or "Semua" option
+            $monthOptions = $browser->elements('#month option');
+            foreach ($monthOptions as $option) {
+                $value = $option->getAttribute('value');
+                $text = $option->getText();
+                
+                $this->assertNotEmpty($value, 'Month dropdown should not have empty value option');
+                $this->assertNotEquals('', $value, 'Month dropdown should not have empty string value');
+                $this->assertStringNotContainsStringIgnoringCase('semua', $text, 'Month dropdown should not have "Semua" option');
+            }
+
+            // Verify both dropdowns have values selected (not empty)
+            $selectedYear = $browser->value('#year');
+            $selectedMonth = $browser->value('#month');
+            
+            $this->assertNotEmpty($selectedYear, 'Year must be selected by default');
+            $this->assertNotEmpty($selectedMonth, 'Month must be selected by default');
+        });
+    }
 }
