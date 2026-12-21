@@ -182,4 +182,57 @@ class Pbi16CaseResolutionTest extends DuskTestCase
                 ->assertSee('Monitoring');
         });
     }
+
+    /** TC-PBI16-05: Ranger cannot resolve incident directly (only admin) */
+    public function test_tc16_05_ranger_cannot_resolve_incident_directly(): void
+    {
+        $admin = User::where('email', 'admin@forestguard.test')->firstOrFail();
+        $ranger = User::where('email', 'ranger1@forestguard.test')->firstOrFail();
+        $incident = $this->getTestIncident(self::TEST_INCIDENT_MONITORING_FOR_RESOLUTION);
+        
+        // Ensure incident is in Monitoring status
+        $statuses = CaseStatus::pluck('id', 'name');
+        $incident->update(['case_status_id' => $statuses['Monitoring']]);
+        
+        $this->assignRangerToIncident($incident, $ranger, $admin);
+
+        $this->browse(function (Browser $browser) use ($incident): void {
+            $browser->loginAsRanger()
+                ->visitRoute('ranger.incidents.show', $incident)
+                ->waitForText('Status: Monitoring')
+                // Verify ranger DOES NOT see "Selesaikan dan Tutup Kasus" button
+                ->assertDontSee('Selesaikan dan Tutup Kasus')
+                ->assertDontSee('Tutup & Selesaikan Kasus (Resolved)');
+        });
+    }
+
+    /** TC-PBI16-06: Resolved incident is read-only (terminal state) */
+    public function test_tc16_06_resolved_incident_is_readonly_and_terminal(): void
+    {
+        $admin = User::where('email', 'admin@forestguard.test')->firstOrFail();
+        $statuses = CaseStatus::pluck('id', 'name');
+        $incident = $this->getTestIncident(self::TEST_INCIDENT_MONITORING_FOR_RESOLUTION);
+        
+        // Manually resolve the incident
+        $incident->update([
+            'case_status_id' => $statuses['Resolved'],
+            'resolution_note' => 'Kasus telah diselesaikan dengan baik.',
+            'resolved_at' => now(),
+        ]);
+
+        $this->browse(function (Browser $browser) use ($incident): void {
+            $browser->loginAsAdmin()
+                ->visitRoute('admin.incidents.show', $incident)
+                ->waitForText('Status: Resolved')
+                // Verify resolved status displayed
+                ->assertSee('Resolved')
+                ->assertSee('Kasus telah diselesaikan dengan baik.')
+                ->assertSee('Ditutup pada:')
+                // Verify NO action buttons (read-only)
+                ->assertDontSee('Pindahkan ke Monitoring')
+                ->assertDontSee('Selesaikan dan Tutup Kasus')
+                ->assertDontSee('Tugaskan Ranger')
+                ->assertDontSee('Mulai verifikasi lapangan');
+        });
+    }
 }
