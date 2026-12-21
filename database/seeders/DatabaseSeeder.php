@@ -18,5 +18,12 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             IncidentSeeder::class,
         ]);
+
+        // Seed test-specific incidents for Dusk tests (testing environment only)
+        if (app()->environment('testing')) {
+            $this->call([
+                TestIncidentSeeder::class,
+            ]);
+        }
     }
 }

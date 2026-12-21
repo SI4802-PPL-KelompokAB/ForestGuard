@@ -38,6 +38,7 @@ class IncidentController extends Controller
         return view('admin.incidents.index', compact('incidents', 'statuses', 'statusFilter'));
     }
 
+    // ## [PBI-14 & PBI-16] Tampilkan halaman detail kasus Admin (siapkan daftar Ranger aktif jika status Verified)
     public function show(Incident $incident): View
     {
         $incident->load([
@@ -76,6 +77,7 @@ class IncidentController extends Controller
         return view('admin.incidents.show', compact('incident', 'riskLevels', 'riskSnapshot', 'activeRangers'));
     }
 
+    // ## [PBI-16] Proses perubahan status kasus oleh Admin (misal Investigation/Response -> Monitoring -> Resolved)
     public function updateStatus(Request $request, Incident $incident, TransitionIncidentStatus $action): RedirectResponse
     {
         $validated = $request->validate([
@@ -102,6 +104,7 @@ class IncidentController extends Controller
         return to_route('admin.incidents.show', $incident)->with('status', 'Status kasus berhasil diperbarui.');
     }
 
+    // ## [PBI-14] Proses penugasan Ranger oleh Admin saat tombol "Tugaskan Ranger" ditekan
     public function assign(AssignIncidentRangersRequest $request, Incident $incident, AssignIncidentRangers $action): RedirectResponse
     {
         try {

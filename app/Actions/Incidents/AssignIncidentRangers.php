@@ -11,6 +11,7 @@ use App\Support\NotificationDispatcher;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
+// ## [PBI-14] Pekerja utama untuk menugaskan Ranger ke kasus Verified
 class AssignIncidentRangers
 {
     public function __construct(
@@ -25,6 +26,7 @@ class AssignIncidentRangers
      *
      * @throws InvalidStatusTransitionException|ValidationException
      */
+    // ## Titik masuk utama: cek hak akses Admin, rapikan ID Ranger, lalu jalankan penyimpanan dalam transaksi database
     public function handle(User $actor, Incident $incident, array $rangerIds, ?string $note = null): Incident
     {
         $this->authorizeActor($actor);
@@ -60,6 +62,7 @@ class AssignIncidentRangers
     /**
      * @param  array<int, int>  $normalizedIds
      */
+    // ## Proses inti: kunci baris kasus, cek status harus Verified, simpan penugasan, ubah status ke Assigned, dan kirim notifikasi
     private function executeAssignment(User $actor, Incident $incident, array $normalizedIds, ?string $note): Incident
     {
         $lockedIncident = Incident::with(['caseStatus'])->whereKey($incident->id)->lockForUpdate()->firstOrFail();
@@ -85,6 +88,7 @@ class AssignIncidentRangers
      * @param  array<int, int>  $normalizedIds
      * @return array<int, int>
      */
+    // ## Pastikan semua ID yang dipilih benar-benar Ranger yang aktif (bukan Admin/Warga atau akun nonaktif)
     private function validateAndFetchActiveRangers(array $normalizedIds): array
     {
         $validRangerIds = User::query()
@@ -106,6 +110,7 @@ class AssignIncidentRangers
     /**
      * @param  array<int, int>  $validRangerIds
      */
+    // ## Simpan daftar Ranger yang ditugaskan ke tabel incident_assignments (cegah duplikat pakai firstOrCreate)
     private function createAssignments(Incident $lockedIncident, array $validRangerIds, User $actor): void
     {
         $assignedAt = now();
@@ -124,6 +129,7 @@ class AssignIncidentRangers
         }
     }
 
+    // ## Panggil TransitionIncidentStatus (PBI-16) untuk memindahkan status Verified -> Assigned dan catat riwayatnya
     private function transitionToAssignedStatus(User $actor, Incident $lockedIncident, ?string $note): void
     {
         $this->transitionIncidentStatus->handle($actor, $lockedIncident, 'Assigned', [

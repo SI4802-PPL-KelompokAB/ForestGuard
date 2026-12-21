@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
+// ## [PBI-29] Controller utama untuk halaman Dasbor Admin (/admin/dashboard)
 class DashboardController extends Controller
 {
     private const ACTIVE_CASE_STATUSES = [
@@ -26,6 +27,7 @@ class DashboardController extends Controller
         'Monitoring',
     ];
 
+    // ## Ambil pilihan tahun & bulan dari URL, lalu kumpulkan semua data metrik, peta, dan cluster untuk ditampilkan
     public function __invoke(Request $request): View
     {
         [$year, $month] = $this->resolvePeriod($request);
@@ -78,6 +80,7 @@ class DashboardController extends Controller
      *
      * @return array{0: int, 1: int}
      */
+    // ## Baca filter tahun & bulan (default pakai tahun & bulan berjalan, tanpa opsi "Semua")
     private function resolvePeriod(Request $request): array
     {
         $year = max(2020, min((int) now()->year + 1, $request->integer('year', now()->year)));
@@ -103,6 +106,7 @@ class DashboardController extends Controller
      *
      * @return array<string, int>
      */
+    // ## Hitung 4 kartu angka periode (Total Insiden, Diproses, Selesai, Ditolak)
     private function buildPeriodMetrics(int $year, int $month): array
     {
         return [
@@ -146,6 +150,7 @@ class DashboardController extends Controller
      *
      * @return array<string, Collection<int, mixed>>
      */
+    // ## Hitung jumlah insiden per jenis (Kebakaran, Illegal Logging, dll) untuk periode terpilih
     private function buildCategoryMetrics(int $year, int $month): array
     {
         $perJenis = $this->periodIncidentQuery($year, $month)
@@ -286,6 +291,7 @@ class DashboardController extends Controller
      *
      * @return Collection<int, array<string, float|int|string>>
      */
+    // ## Ambil daftar titik koordinat insiden pada periode terpilih untuk digambar di peta Leaflet
     private function buildMapPoints(int $year, int $month): Collection
     {
         return $this->periodIncidentQuery($year, $month)
@@ -310,6 +316,7 @@ class DashboardController extends Controller
      *
      * @return array{clusters: Collection<int, IncidentCluster>, clusterId: ?int, clusterDipilih: ?IncidentCluster, clustersAda: bool}
      */
+    // ## Muat daftar cluster untuk dropdown dan detail cluster terpilih (sentroid, radius, jumlah laporan)
     private function buildClusterFilterData(Request $request): array
     {
         $clustersAda = Schema::hasTable('incident_clusters');

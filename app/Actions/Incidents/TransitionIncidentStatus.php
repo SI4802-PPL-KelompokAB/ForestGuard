@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
+// ## [PBI-16] Pengatur aturan perpindahan status kasus (State Machine) dari awal sampai Resolved
 class TransitionIncidentStatus
 {
     public function __construct(
@@ -41,6 +42,7 @@ class TransitionIncidentStatus
      *
      * @throws InvalidStatusTransitionException|ValidationException
      */
+    // ## Jalankan perpindahan status dalam 1 transaksi database supaya aman kalau ada error di tengah jalan
     public function handle(User $actor, Incident $incident, string $targetStatusName, array $data = []): Incident
     {
         $this->authorizeActor($actor, $targetStatusName);
@@ -92,6 +94,7 @@ class TransitionIncidentStatus
         return $targetStatus;
     }
 
+    // ## Cek apakah status sekarang sudah terminal (Resolved/Rejected); kalau iya, kunci mati dan tolak perubahan
     private function validateNotTerminal(CaseStatus $currentStatus): void
     {
         if ($currentStatus->is_terminal) {
@@ -145,6 +148,7 @@ class TransitionIncidentStatus
     /**
      * @param  array<string, mixed>  $data
      */
+    // ## Simpan perubahan status ke tabel incidents (kalau Resolved, simpan catatan penyelesaian & jam tutup resolved_at)
     private function applyStatusChanges(
         Incident $lockedIncident,
         CaseStatus $targetStatus,
@@ -168,6 +172,7 @@ class TransitionIncidentStatus
     /**
      * @param  array<string, mixed>  $data
      */
+    // ## Catat jejak audit setiap perubahan status ke tabel status_histories
     private function recordStatusHistory(
         Incident $lockedIncident,
         CaseStatus $currentStatus,

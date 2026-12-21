@@ -133,6 +133,7 @@
                 </form>
             </x-card>
         </div>
+    {{-- ## [PBI-14] Kotak Penugasan Ranger: hanya muncul jika kasus berstatus Verified --}}
     @elseif ($currentStatusName === 'Verified')
         <x-card class="border-blue-200 bg-blue-50/50">
             <h3 class="text-sm font-bold text-blue-950 mb-1">Penugasan Ranger</h3>
@@ -187,6 +188,7 @@
                 </form>
             @endif
         </x-card>
+    {{-- ## [PBI-16] Tombol Admin untuk memindahkan kasus dari Investigation/Response ke tahap Monitoring --}}
     @elseif ($currentStatusName === 'Investigation/Response')
         <x-card class="bg-purple-50 border-purple-200">
             <div class="flex items-center justify-between">
@@ -203,6 +205,7 @@
                 </form>
             </div>
         </x-card>
+    {{-- ## [PBI-16] Form penutupan kasus (Monitoring -> Resolved) dengan catatan penyelesaian minimal 10 karakter --}}
     @elseif ($currentStatusName === 'Monitoring')
         <x-card class="bg-emerald-50 border-emerald-200">
             <h3 class="text-sm font-bold text-emerald-950 mb-2">Tutup & Selesaikan Kasus (Resolved)</h3>

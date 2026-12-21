@@ -7,6 +7,7 @@
 
     <x-ui.page-header title="Dasbor Pemantauan" :subtitle="'Halo, '.auth()->user()->name.'. Pantau laporan dan tentukan prioritas penanganan.'">
         <x-slot:actions>
+        {{-- ## [PBI-29] Form Filter Periode (Tahun & Bulan) dan Dropdown Cluster --}}
         {{-- Filter Periode --}}
         <form method="GET" action="{{ route('admin.dashboard') }}" class="fg-filter fg-dashboard-filters" id="filter-form" aria-label="Filter periode dasbor">
             @if ($clustersAda)
@@ -172,6 +173,7 @@
 
     </div>
 
+    {{-- ## [PBI-29] 4 Kartu Metrik Periode: Total Insiden, Diproses, Selesai, dan Ditolak --}}
     {{-- Widget Metrik Periode (PBI-29) --}}
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <x-card class="text-center">
@@ -217,6 +219,7 @@
                 @endif
             </x-card>
 
+            {{-- ## [PBI-29] Kotak detail pengelompokan insiden (Cluster) yang dipilih dari dropdown --}}
             {{-- Cluster Info --}}
             @if ($clustersAda)
                 <x-card class="mt-4">

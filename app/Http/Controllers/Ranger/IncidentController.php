@@ -24,6 +24,7 @@ use Illuminate\View\View;
 
 class IncidentController extends Controller
 {
+    // ## [PBI-14] Tampilkan daftar kasus yang ditugaskan kepada Ranger yang sedang login (/ranger/kasus)
     public function index(Request $request): View
     {
         $incidents = Incident::query()
@@ -144,6 +145,7 @@ class IncidentController extends Controller
         }
     }
 
+    // ## [PBI-16] Tentukan status penanganan berikutnya yang boleh dipilih Ranger (Investigation/Response -> Monitoring)
     private function resolveAllowedHandlingStatuses($currentStatus, $statuses)
     {
         $allowedHandlingStatuses = collect();
@@ -166,6 +168,7 @@ class IncidentController extends Controller
         return $allowedHandlingStatuses;
     }
 
+    // ## [PBI-16] Tombol "Mulai verifikasi lapangan" Ranger: ubah status Assigned -> Investigation/Response
     public function startVerification(
         Request $request,
         Incident $incident,
@@ -181,6 +184,7 @@ class IncidentController extends Controller
             ->with('status', 'Verifikasi lapangan dimulai. Status berubah menjadi Investigation/Response.');
     }
 
+    // ## [PBI-16] Form "Tindakan" Ranger: kirim catatan investigasi, foto bukti, dan pindah status ke Monitoring
     public function submitInvestigation(
         SubmitInvestigationUpdateRequest $request,
         Incident $incident,

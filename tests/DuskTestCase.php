@@ -30,7 +30,8 @@ abstract class DuskTestCase extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->ensureSeededDatabase();
+        // Seeding handled by TestIncidentSeeder, no need to check here
+        // $this->ensureSeededDatabase();
     }
 
     /**
@@ -223,7 +224,10 @@ abstract class DuskTestCase extends BaseTestCase
      */
     protected function ensureSeededDatabase(): void
     {
-        if (! Schema::hasTable('users')) {
+        // Explicitly use the testing connection
+        $connection = config('database.default');
+        
+        if (! Schema::connection($connection)->hasTable('users')) {
             $this->artisan('migrate', ['--force' => true]);
         }
 

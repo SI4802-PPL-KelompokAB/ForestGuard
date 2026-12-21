@@ -6,8 +6,10 @@ use App\Models\Role;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
+// ## [PBI-14] Satpam validasi form penugasan Ranger oleh Admin
 class AssignIncidentRangersRequest extends FormRequest
 {
+    // ## Cek apakah user yang mengirim form adalah Admin
     public function authorize(): bool
     {
         return $this->user()?->isAdmin() ?? false;
@@ -16,6 +18,7 @@ class AssignIncidentRangersRequest extends FormRequest
     /**
      * @return array<string, mixed>
      */
+    // ## Aturan validasi: wajib pilih minimal 1 Ranger aktif, tidak boleh duplikat, dan catatan maksimal 1000 huruf
     public function rules(): array
     {
         $rangerRoleId = Role::query()->where('name', Role::RANGER)->value('id');
@@ -38,6 +41,7 @@ class AssignIncidentRangersRequest extends FormRequest
     /**
      * @return array<string, string>
      */
+    // ## Pesan error bahasa Indonesia yang muncul di layar kalau validasi gagal
     public function messages(): array
     {
         return [

@@ -13,6 +13,7 @@ use App\Models\StatusHistory;
 use App\Models\User;
 use App\Notifications\FieldInvestigationUpdated;
 use App\Notifications\FieldVerificationStarted;
+use Illuminate\Support\Facades\DB;
 use Laravel\Dusk\Browser;
 use Tests\DuskTestCase;
 
@@ -22,63 +23,79 @@ use Tests\DuskTestCase;
  */
 class Pbi16CaseResolutionTest extends DuskTestCase
 {
-    /** @var array<int, int> */
-    private array $createdIncidentIds = [];
+    // Test incident IDs (seeded by TestIncidentSeeder)
+    private const TEST_INCIDENT_INVESTIGATION = 110;
+    private const TEST_INCIDENT_MONITORING_FOR_RESOLUTION = 111;
+    private const TEST_INCIDENT_MONITORING_VALIDATION = 112;
+    private const TEST_INCIDENT_ASSIGNED_FOR_INVESTIGATION = 113;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $this->ensureSeededDatabase();
+        $this->resetTestIncidents();
     }
 
     protected function tearDown(): void
     {
-        if ($this->createdIncidentIds !== []) {
-            StatusHistory::whereIn('incident_id', $this->createdIncidentIds)->delete();
-            InvestigationUpdate::whereIn('incident_id', $this->createdIncidentIds)->delete();
-            IncidentAssignment::whereIn('incident_id', $this->createdIncidentIds)->delete();
-
-            $notificationIds = AppNotification::query()
-                ->whereIn('type', [
-                    FieldInvestigationUpdated::class,
-                    FieldVerificationStarted::class,
-                ])
-                ->get()
-                ->filter(fn (AppNotification $notification): bool => in_array(
-                    (int) ($notification->data['incident_id'] ?? 0),
-                    $this->createdIncidentIds,
-                    true,
-                ))
-                ->modelKeys();
-            AppNotification::query()->whereKey($notificationIds)->delete();
-
-            Incident::whereIn('id', $this->createdIncidentIds)->delete();
-            $this->createdIncidentIds = [];
-        }
-
+        $this->resetTestIncidents();
         parent::tearDown();
     }
 
     /**
-     * Buat incident dengan status tertentu menggunakan data Supabase yang ada.
+     * Reset test incidents to initial state for reusable testing.
      */
-    private function makeIncidentWithStatus(string $statusName): Incident
+    private function resetTestIncidents(): void
     {
-        $statusId = CaseStatus::where('name', $statusName)->value('id');
-        $citizen = User::where('email', 'citizen1@forestguard.test')->firstOrFail();
-        $incidentType = IncidentType::firstOrFail();
-        $forestArea = ForestArea::firstOrFail();
+        $statuses = CaseStatus::pluck('id', 'name');
 
-        $incident = Incident::factory()->create([
-            'case_status_id' => $statusId,
-            'reporter_id' => $citizen->id,
-            'incident_type_id' => $incidentType->id,
-            'forest_area_id' => $forestArea->id,
-        ]);
+        // Reset incident 110 to Investigation/Response status
+        Incident::where('id', self::TEST_INCIDENT_INVESTIGATION)
+            ->update(['case_status_id' => $statuses['Investigation/Response']]);
 
-        $this->createdIncidentIds[] = $incident->id;
+        // Reset incident 111-112 to Monitoring status
+        Incident::whereIn('id', [self::TEST_INCIDENT_MONITORING_FOR_RESOLUTION, self::TEST_INCIDENT_MONITORING_VALIDATION])
+            ->update(['case_status_id' => $statuses['Monitoring']]);
 
-        return $incident;
+        // Reset incident 113 to Assigned status
+        Incident::where('id', self::TEST_INCIDENT_ASSIGNED_FOR_INVESTIGATION)
+            ->update(['case_status_id' => $statuses['Assigned']]);
+
+        // Clean up status histories, investigation updates, assignments, and notifications
+        $testIncidentIds = [
+            self::TEST_INCIDENT_INVESTIGATION,
+            self::TEST_INCIDENT_MONITORING_FOR_RESOLUTION,
+            self::TEST_INCIDENT_MONITORING_VALIDATION,
+            self::TEST_INCIDENT_ASSIGNED_FOR_INVESTIGATION,
+        ];
+
+        StatusHistory::whereIn('incident_id', $testIncidentIds)
+            ->where('case_status_id', '!=', DB::raw('(SELECT case_status_id FROM incidents WHERE incidents.id = status_histories.incident_id)'))
+            ->delete();
+
+        InvestigationUpdate::whereIn('incident_id', $testIncidentIds)->delete();
+        IncidentAssignment::whereIn('incident_id', $testIncidentIds)->delete();
+
+        $notificationIds = AppNotification::query()
+            ->whereIn('type', [
+                FieldInvestigationUpdated::class,
+                FieldVerificationStarted::class,
+            ])
+            ->get()
+            ->filter(fn (AppNotification $notification): bool => in_array(
+                (int) ($notification->data['incident_id'] ?? 0),
+                $testIncidentIds,
+                true,
+            ))
+            ->modelKeys();
+        AppNotification::query()->whereKey($notificationIds)->delete();
+    }
+
+    /**
+     * Get test incident by ID.
+     */
+    private function getTestIncident(int $id): Incident
+    {
+        return Incident::findOrFail($id);
     }
 
     /**
@@ -92,40 +109,32 @@ class Pbi16CaseResolutionTest extends DuskTestCase
         );
     }
 
-    public function test_admin_can_move_investigation_case_to_monitoring(): void
+    public function test_tc16_01_admin_can_move_to_monitoring_and_resolve_case_as_readonly(): void
     {
-        $incident = $this->makeIncidentWithStatus('Investigation/Response');
-
-        $this->browse(function (Browser $browser) use ($incident): void {
-            $browser->loginAsAdmin()
-                ->visitRoute('admin.incidents.show', $incident)
-                ->waitForText('Tahap Investigasi Lapangan Selesai?')
-                ->press('Pindahkan ke Monitoring')
-                ->waitForText('Status: Monitoring')
-                ->assertSee('Monitoring');
-        });
-    }
-
-    public function test_admin_can_resolve_monitoring_case_with_valid_note(): void
-    {
-        $incident = $this->makeIncidentWithStatus('Monitoring');
+        $incident = $this->getTestIncident(self::TEST_INCIDENT_INVESTIGATION);
         $note = 'Ancaman telah dipadamkan setelah operasi penanganan selesai.';
 
         $this->browse(function (Browser $browser) use ($incident, $note): void {
             $browser->loginAsAdmin()
                 ->visitRoute('admin.incidents.show', $incident)
+                ->waitForText('Tahap Investigasi Lapangan Selesai?')
+                ->press('Pindahkan ke Monitoring')
+                ->waitForText('Status: Monitoring')
                 ->waitForText('Tutup & Selesaikan Kasus (Resolved)')
                 ->type('resolution_note', $note)
                 ->press('Selesaikan dan Tutup Kasus')
                 ->waitForText('Status: Resolved')
                 ->assertSee('Resolved')
-                ->assertSee($note);
+                ->assertSee($note)
+                ->assertSee('Ditutup pada:')
+                ->assertDontSee('Pindahkan ke Monitoring')
+                ->assertDontSee('Selesaikan dan Tutup Kasus');
         });
     }
 
-    public function test_admin_cannot_resolve_case_with_short_resolution_note(): void
+    public function test_tc16_02_admin_cannot_resolve_case_with_short_resolution_note(): void
     {
-        $incident = $this->makeIncidentWithStatus('Monitoring');
+        $incident = $this->getTestIncident(self::TEST_INCIDENT_MONITORING_VALIDATION);
 
         $this->browse(function (Browser $browser) use ($incident): void {
             $browser->loginAsAdmin()
@@ -138,11 +147,11 @@ class Pbi16CaseResolutionTest extends DuskTestCase
         });
     }
 
-    public function test_ranger_can_move_assigned_case_to_investigation(): void
+    public function test_tc16_03_ranger_can_move_assigned_case_to_investigation(): void
     {
         $admin = User::where('email', 'admin@forestguard.test')->firstOrFail();
         $ranger = User::where('email', 'ranger1@forestguard.test')->firstOrFail();
-        $incident = $this->makeIncidentWithStatus('Assigned');
+        $incident = $this->getTestIncident(self::TEST_INCIDENT_ASSIGNED_FOR_INVESTIGATION);
         $this->assignRangerToIncident($incident, $ranger, $admin);
 
         $this->browse(function (Browser $browser) use ($incident): void {
@@ -155,11 +164,11 @@ class Pbi16CaseResolutionTest extends DuskTestCase
         });
     }
 
-    public function test_ranger_can_move_investigation_case_to_monitoring(): void
+    public function test_tc16_04_ranger_can_move_investigation_case_to_monitoring(): void
     {
         $admin = User::where('email', 'admin@forestguard.test')->firstOrFail();
         $ranger = User::where('email', 'ranger1@forestguard.test')->firstOrFail();
-        $incident = $this->makeIncidentWithStatus('Investigation/Response');
+        $incident = $this->getTestIncident(self::TEST_INCIDENT_INVESTIGATION);
         $this->assignRangerToIncident($incident, $ranger, $admin);
 
         $this->browse(function (Browser $browser) use ($incident): void {

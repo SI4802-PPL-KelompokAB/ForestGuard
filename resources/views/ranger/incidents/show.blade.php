@@ -46,6 +46,7 @@
                     <p class="text-sm font-bold text-orange-900">Kasus Ditugaskan Kepada Anda</p>
                     <p class="text-xs text-orange-700">Mulai verifikasi lapangan sebelum mengirim hasil investigasi.</p>
                 </div>
+    {{-- ## [PBI-16] Kartu tombol "Mulai verifikasi lapangan" saat kasus berstatus Assigned --}}
                 <form method="POST" action="{{ route('ranger.cases.start-verification', $incident) }}">
                     @csrf
                     <button type="submit" class="px-4 py-2 bg-orange-600 text-white font-semibold text-xs rounded-lg hover:bg-orange-700 shadow-sm transition">
@@ -56,6 +57,7 @@
         </x-card>
     @endif
 
+    {{-- ## [PBI-16] Form Tindakan Ranger: isi hasil investigasi, foto bukti, dan ubah status ke Monitoring --}}
     @if (in_array($incident->caseStatus?->name, ['Investigation/Response', 'Monitoring'], true) && $isAssigned)
         <x-card>
             <h2 class="text-base font-bold text-slate-900 mb-1">Tindakan</h2>
