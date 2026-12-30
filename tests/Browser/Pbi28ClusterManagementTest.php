@@ -18,6 +18,14 @@ use Tests\DuskTestCase;
 class Pbi28ClusterManagementTest extends DuskTestCase
 {
     use DatabaseTruncation;
+    use PreservesIncidentTestData;
+
+    private const REVIEW_PBI = 'PBI-28';
+
+    private const REVIEW_TABLES = [
+        'incident_clusters', 'incident_cluster_incident', 'incident_cluster_corrections',
+        'incident_cluster_state', 'incident_assignments', 'evidences',
+    ];
 
     /** FG-28 / TC-PBI28-01a — Admin menelusuri cluster dan laporan dari Dasbor. */
     public function test_admin_reviews_a_cluster_and_opens_an_individual_member_report(): void

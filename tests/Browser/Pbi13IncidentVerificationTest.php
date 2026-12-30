@@ -22,6 +22,11 @@ use Tests\DuskTestCase;
 class Pbi13IncidentVerificationTest extends DuskTestCase
 {
     use DatabaseTruncation;
+    use PreservesIncidentTestData;
+
+    private const REVIEW_PBI = 'PBI-13';
+
+    private const REVIEW_TABLES = ['risk_levels', 'status_histories', 'notifications'];
 
     protected function setUp(): void
     {
