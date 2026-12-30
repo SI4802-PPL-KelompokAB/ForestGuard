@@ -71,8 +71,8 @@
                         <span data-gis-incident-legend class="flex flex-wrap gap-3"></span>
                     </div>
                     <div data-gis-heatmap-legend hidden class="flex items-center gap-2 font-medium text-slate-700">
-                        <span>Kepadatan Risiko:</span>
-                        <span class="inline-block h-2.5 w-16 rounded-full" style="background: linear-gradient(90deg, transparent, var(--signal));"></span>
+                        <span>Kepadatan Risiko Area:</span>
+                        <span class="inline-block h-2.5 w-20 rounded-full" style="background: linear-gradient(90deg, #facc15, #f97316, #dc2626);"></span>
                         <span>Rendah &rarr; Tinggi</span>
                     </div>
                 </div>

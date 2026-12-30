@@ -1,4 +1,4 @@
-import { OFFLINE_STORES, getDatabaseName, openDatabase } from './db';
+import { OFFLINE_STORES, getDatabaseName, openDatabase, setStorageRole } from './db';
 import { validateAndCompressPhoto, validatePhotoFile } from './photo-compressor';
 import { initRangerIncidentOfflineSupport } from './ranger-incident-ui';
 import { hydratePatrolIndexFromOffline, hydratePatrolShowFromOffline } from './ranger-patrol-ui';
@@ -52,7 +52,7 @@ export function getRangerContext() {
     const role = roleMeta?.getAttribute('content') || '';
     const userId = Number(userIdMeta?.getAttribute('content') || 0);
 
-    if (role !== 'ranger' || !Number.isInteger(userId) || userId <= 0) {
+    if (!['ranger', 'citizen'].includes(role) || !Number.isInteger(userId) || userId <= 0) {
         return null;
     }
 
@@ -539,8 +539,9 @@ export async function initRangerOfflineSupport() {
         return;
     }
 
-    const { userId } = ctx;
-    const syncApi = createSyncApi(userId);
+    const { userId, role } = ctx;
+    setStorageRole(role);
+    const syncApi = createSyncApi(userId, role);
     window.ForestGuardSync = syncApi;
 
     window.ForestGuardOffline = {
@@ -614,20 +615,31 @@ export async function initRangerOfflineSupport() {
     if ('serviceWorker' in navigator) {
         try {
             await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+            if (role === 'citizen') {
+                await sendSwMessage({
+                    type: 'SET_ACTIVE_USER',
+                    userId,
+                    precachePages: ['/citizen/laporan', '/citizen/laporan/buat'],
+                }, 5000);
+            }
         } catch {
             // SW registration may fail in insecure non-localhost origins
         }
     }
 
-    await hydratePatrolShowFromOffline();
-    await hydratePatrolIndexFromOffline();
+    if (role === 'ranger') {
+        await hydratePatrolShowFromOffline();
+        await hydratePatrolIndexFromOffline();
+    }
     await incidentSupportReady;
     await refreshSummaryWidgets(userId);
     window.dispatchEvent(new CustomEvent('fg:offline-ready', { detail: { userId } }));
 
     if (navigator.onLine) {
-        await syncBootstrapAndPrecache(userId);
-        await flushSyncQueue(userId);
+        if (role === 'ranger') {
+            await syncBootstrapAndPrecache(userId);
+            await flushSyncQueue(userId);
+        }
         await refreshSummaryWidgets(userId);
     }
 
@@ -643,6 +655,10 @@ export async function initRangerOfflineSupport() {
                 await syncApi.syncNow().catch(() => null);
             }
             if (pageIsLeaving) {
+                return;
+            }
+            if (role !== 'ranger') {
+                await refreshSummaryWidgets(userId);
                 return;
             }
             await syncBootstrapAndPrecache(userId);

@@ -60,9 +60,11 @@
             <a class="fg-mobile-brand" href="{{ route($navItems[0][1]) }}"><x-ui.brand /></a>
             <span class="fg-role">{{ $roleName }}</span>
             <div class="fg-toolbar__actions">
-                @if ($user?->isRanger())
+                @if ($user?->isRanger() || $user?->isCitizen())
                     <x-ui.sync-chip variant="mobile" />
-                    <a href="{{ route('ranger.home') }}#antrean-lokal" class="fg-sync" data-offline-header-pending hidden>0 tertunda</a>
+                    @if ($user?->isRanger())
+                        <a href="{{ route('ranger.home') }}#antrean-lokal" class="fg-sync" data-offline-header-pending hidden>0 tertunda</a>
+                    @endif
                 @endif
                 <x-ui.theme-toggle />
                 <x-ui.btn :href="route('notifications.index')" dusk="notification-bell" aria-label="Notifikasi" class="fg-icon-btn relative">

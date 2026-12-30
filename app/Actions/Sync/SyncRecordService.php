@@ -40,7 +40,11 @@ class SyncRecordService
         array $payload,
         ?UploadedFile $photo = null,
     ): SyncResult {
-        abort_unless($ranger->isRanger() && $ranger->isUsable(), 403);
+        abort_unless(($ranger->isRanger() || $ranger->isCitizen()) && $ranger->isUsable(), 403);
+
+        if ($ranger->isCitizen() && ! in_array($entityType, ['incident', 'evidence'], true)) {
+            return SyncResult::failed('Citizen hanya dapat menyinkronkan laporan insiden.', ['httpStatus' => 403]);
+        }
 
         $existingLedger = SyncRecord::query()->where('client_uuid', $clientUuid)->first();
         if ($existingLedger) {

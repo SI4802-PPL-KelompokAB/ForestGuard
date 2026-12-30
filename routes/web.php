@@ -85,6 +85,9 @@ Route::middleware(['auth', 'active', 'role:citizen'])->prefix('citizen')->name('
     Route::get('/laporan/buat', [CitizenIncidentController::class, 'create'])->name('incidents.create');
     Route::post('/laporan', [CitizenIncidentController::class, 'store'])->name('incidents.store');
     Route::get('/laporan/{incident}', [CitizenIncidentController::class, 'show'])->name('incidents.show');
+    Route::post('/sync', [RangerSyncController::class, 'store'])
+        ->middleware('throttle:60,1')
+        ->name('sync.store');
 });
 
 Route::middleware(['auth', 'active', 'role:ranger'])->prefix('ranger')->name('ranger.')->group(function () {

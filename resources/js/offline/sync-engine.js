@@ -98,7 +98,7 @@ async function withSyncLock(userId, callback, pageAbortSignal) {
     }
 }
 
-async function sendSingleRecord(userId, item, pageAbortSignal) {
+async function sendSingleRecord(userId, item, pageAbortSignal, endpoint) {
     const formData = new FormData();
     formData.append('entity_type', item.entity_type);
     formData.append('client_uuid', item.client_uuid);
@@ -139,7 +139,7 @@ async function sendSingleRecord(userId, item, pageAbortSignal) {
     let response;
     let body = null;
     try {
-        response = await fetch(SYNC_CONFIG.ENDPOINT, {
+        response = await fetch(endpoint, {
             method: 'POST',
             body: formData,
             headers,
@@ -159,7 +159,7 @@ async function sendSingleRecord(userId, item, pageAbortSignal) {
     return { response, body };
 }
 
-export async function runSync(userId) {
+export async function runSync(userId, role = 'ranger') {
     const pageAbortSignal = pageSyncAbortController.signal;
     if (!navigator.onLine) {
         return {
@@ -173,6 +173,8 @@ export async function runSync(userId) {
             pausedForAuth: false,
         };
     }
+
+    const endpoint = role === 'citizen' ? '/citizen/sync' : SYNC_CONFIG.ENDPOINT;
 
     return await withSyncLock(userId, async () => {
         const allPending = sortByDependencyOrder(await getSyncQueue(userId, SYNC_STATUS.PENDING));
@@ -248,7 +250,7 @@ export async function runSync(userId) {
                 }
 
                 try {
-                    const { response, body } = await sendSingleRecord(userId, item, pageAbortSignal);
+                    const { response, body } = await sendSingleRecord(userId, item, pageAbortSignal, endpoint);
                     const httpStatus = response.status;
 
                     if (httpStatus === 401 || httpStatus === 419) {
@@ -405,10 +407,10 @@ export async function runSync(userId) {
     }, pageAbortSignal);
 }
 
-export function createSyncApi(userId) {
+export function createSyncApi(userId, role = 'ranger') {
     return {
         config: SYNC_CONFIG,
-        syncNow: () => runSync(userId),
+        syncNow: () => runSync(userId, role),
         retryRecord: async (clientUuid) => {
             const updated = await retryQueueRecord(userId, clientUuid);
             dispatchEvent('fg:offline-queue-updated');
